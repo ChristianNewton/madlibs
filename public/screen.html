@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mad Libs – Screen</title>
+<link rel="stylesheet" href="/slide.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  #frame { position: fixed; inset: 0; }
+  #frame .stage { position: absolute; top: 0; left: 0; }
+  #status {
+    position: fixed; left: 16px; bottom: 12px; font: 13px system-ui, sans-serif;
+    color: rgba(255,255,255,0.55); cursor: default; transition: opacity 1s;
+  }
+  #status.hide { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="frame"><div class="stage" id="stage"><div class="slide blank" id="a"></div><div class="slide blank" id="b" style="opacity:0"></div></div></div>
+<div id="status">Waiting for the leader… (click to go full screen)</div>
+<script src="/songs.js"></script>
+<script>
+  const room = new URLSearchParams(location.search).get("room") || "main";
+  const stage = document.getElementById("stage");
+  const layers = [document.getElementById("a"), document.getElementById("b")];
+  const status = document.getElementById("status");
+  let front = 0, lastV = -1, lastKey = "";
+
+  const fit = () => fitStage(stage);
+  addEventListener("resize", fit); fit();
+  document.addEventListener("click", () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  });
+
+  function show(state) {
+    const live = state.live;
+    const song = live && SONGS.find((s) => s.id === live.song);
+    const slide = song && !live.blank ? buildSlides(song)[live.index] : null;
+    const key = slide ? `${song.id}:${live.index}` : "none";
+    if (key === lastKey) {
+      // Same slide: just refresh the words in place (an answer was typed).
+      renderSlide(layers[front], song, slide, state.answers);
+      return;
+    }
+    lastKey = key;
+    const next = 1 - front;
+    renderSlide(layers[next], song, slide, state.answers);
+    layers[next].style.opacity = 1;
+    layers[front].style.opacity = 0;
+    front = next;
+  }
+
+  async function poll() {
+    try {
+      const r = await fetch(`/api/state?room=${encodeURIComponent(room)}`, { cache: "no-store" });
+      const state = await r.json();
+      if (state.v !== lastV) { lastV = state.v; show(state); }
+      status.textContent = state.v ? "Connected" : "Connected – waiting for the leader… (click to go full screen)";
+      status.classList.toggle("hide", !!state.v);
+    } catch (e) {
+      status.textContent = "Reconnecting…";
+      status.classList.remove("hide");
+    }
+    setTimeout(poll, 700);
+  }
+  poll();
+</script>
+</body>
+</html>

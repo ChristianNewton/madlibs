@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d2b">
+<title>Mad Libs – Leader</title>
+<link rel="stylesheet" href="/slide.css">
+<style>
+  :root {
+    --bg: #0b0d2b; --panel: #151842; --panel2: #1d2156; --line: #2c3170;
+    --text: #f3f3fb; --muted: #a3a7d0; --accent: #fd9a2d; --live: #2fd27a; --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input { font: inherit; }
+  a { color: inherit; }
+
+  header {
+    position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: 12px 16px 10px; border-bottom: 1px solid var(--line);
+  }
+  .top { display: flex; align-items: center; gap: 10px; }
+  .top h1 { font-size: 18px; margin: 0; flex: 1; }
+  .conn { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--live); } .dot.bad { background: var(--danger); }
+  .link { font-size: 13px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); padding: 4px 10px; border-radius: 99px; }
+  .link:hover { color: var(--text); }
+
+  .songs { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; }
+  .songs button {
+    flex: 1 0 auto; border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+    padding: 8px 12px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  }
+  .songs button.on { background: var(--accent); border-color: var(--accent); color: #1a1000; font-weight: 600; }
+
+  .layout { display: grid; grid-template-columns: 1fr; gap: 16px; padding: 16px; padding-bottom: 110px; max-width: 1200px; margin: 0 auto; }
+  @media (min-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr) 420px; align-items: start; }
+    .side { position: sticky; top: 130px; }
+  }
+
+  .preview-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; border: 2px solid var(--line); }
+  .preview-box.live { border-color: var(--live); }
+  .preview-box .stage { position: absolute; top: 0; left: 0; }
+  .side h2, .list h2 { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .side h2 b { color: var(--live); }
+  .side .hint { color: var(--muted); font-size: 13px; margin-top: 10px; }
+  .side .hint kbd { background: var(--panel2); border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, monospace; }
+  .tools { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .tools button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  .tools button:hover { color: var(--text); }
+
+  .section { margin: 18px 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .section:first-child { margin-top: 0; }
+  .card {
+    display: flex; gap: 12px; align-items: flex-start; background: var(--panel); border: 2px solid transparent;
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer;
+  }
+  .card:hover { background: var(--panel2); }
+  .card.live { border-color: var(--live); background: var(--panel2); }
+  .num { flex: 0 0 auto; min-width: 26px; height: 26px; border-radius: 50%; background: var(--line); color: var(--muted); font-size: 12px; display: grid; place-items: center; margin-top: 2px; }
+  .card.live .num { background: var(--live); color: #032; font-weight: 700; }
+  .body { flex: 1; min-width: 0; }
+  .card.blank .body { color: var(--muted); font-style: italic; }
+  .prompt-label { font-weight: 600; margin-bottom: 8px; }
+  .card input {
+    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: #0a0c26; color: var(--accent); font-size: 18px; font-weight: 600;
+  }
+  .card input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .lyric-text { font-size: 19px; line-height: 1.45; }
+  .lyric-text .fill { color: var(--accent); font-weight: 700; }
+  .lyric-text .fill.empty { display: inline-block; min-width: 4em; border-bottom: 2px solid var(--accent); line-height: 1; }
+  .need { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: rgba(11,13,43,0.96);
+    border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    display: flex; gap: 10px; justify-content: center;
+  }
+  .bar button { border: 0; border-radius: 12px; padding: 14px 18px; font-weight: 700; cursor: pointer; min-width: 90px; }
+  .bar .prev { background: var(--panel2); color: var(--text); }
+  .bar .next { background: var(--accent); color: #1a1000; flex: 0 1 260px; }
+  .bar .blk { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  .bar .blk.on { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+  .warn { background: #3a2a06; color: #ffd28a; border: 1px solid #6b4c10; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>🎄 Mad Libs</h1>
+    <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span></span>
+    <a class="link" id="screenLink" href="/screen" target="_blank">Open screen ↗</a>
+  </div>
+  <div class="songs" id="songs"></div>
+</header>
+
+<div class="layout">
+  <main class="list">
+    <div class="warn" id="warn"></div>
+    <div id="cards"></div>
+  </main>
+  <aside class="side">
+    <h2>On the screen now <b id="liveTag"></b></h2>
+    <div class="preview-box" id="previewBox"><div class="stage" id="stage"><div class="slide blank" id="preview"></div></div></div>
+    <div class="hint">Tap any slide to put it on the screen. Type an answer and press <kbd>Enter</kbd> to show the next slide. Arrow keys also work.</div>
+    <div class="tools">
+      <button id="resetSong">Clear this song's answers</button>
+    </div>
+  </aside>
+</div>
+
+<div class="bar">
+  <button class="prev" id="prev">◀ Back</button>
+  <button class="blk" id="blank">Blank</button>
+  <button class="next" id="next">Next ▶</button>
+</div>
+
+<script src="/songs.js"></script>
+<script>
+  const room = new URLSearchParams(location.search).get("room") || "main";
+  const api = `/api/state?room=${encodeURIComponent(room)}`;
+  const storeKey = `madlibs:${room}`;
+  document.getElementById("screenLink").href = room === "main" ? "/screen" : `/screen?room=${encodeURIComponent(room)}`;
+
+  let state = { answers: {}, live: { song: SONGS[0].id, index: 0, blank: false } };
+  let viewSong = SONGS[0].id;
+  try {
+    const saved = JSON.parse(localStorage.getItem(storeKey) || "null");
+    if (saved) { state = saved; viewSong = saved.live?.song || viewSong; }
+  } catch {}
+
+  const $ = (id) => document.getElementById(id);
+  const songById = (id) => SONGS.find((s) => s.id === id);
+  const answersFor = (id) => (state.answers[id] ||= []);
+
+  // ---------- sync ----------
+  let pin = localStorage.getItem("madlibs:pin") || "";
+  let sendTimer = null, sending = false, again = false;
+  function setConn(ok, text) { $("dot").className = "dot " + (ok ? "ok" : "bad"); $("conn").textContent = text; }
+
+  function push(delay = 0) {
+    localStorage.setItem(storeKey, JSON.stringify(state));
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(send, delay);
+  }
+  async function send() {
+    if (sending) { again = true; return; }
+    sending = true;
+    try {
+      const r = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-leader-pin": pin },
+        body: JSON.stringify({ answers: state.answers, live: state.live }),
+      });
+      if (r.status === 401) {
+        pin = prompt("Leader PIN:") || "";
+        localStorage.setItem("madlibs:pin", pin);
+        again = true;
+        setConn(false, "PIN needed");
+      } else if (!r.ok) {
+        setConn(false, "Not sent – retrying");
+        again = true;
+      } else {
+        setConn(true, "Live");
+      }
+    } catch {
+      setConn(false, "Offline – retrying");
+      again = true;
+    }
+    sending = false;
+    if (again) { again = false; setTimeout(send, 800); }
+  }
+
+  async function start() {
+    try {
+      const r = await fetch(api, { cache: "no-store" });
+      const remote = await r.json();
+      if (remote.storage === "memory") {
+        $("warn").style.display = "block";
+        $("warn").textContent = "Storage isn't set up yet, so the screen may not update reliably. Add Upstash Redis to this project in Vercel (see README).";
+      }
+      // If the server already has answers (e.g. the page was reloaded), keep them.
+      if (remote.v && remote.answers && Object.keys(remote.answers).length) {
+        state.answers = remote.answers;
+        if (remote.live) { state.live = remote.live; viewSong = remote.live.song; }
+      }
+      setConn(true, "Live");
+    } catch {
+      setConn(false, "Offline");
+    }
+    render();
+  }
+
+  // ---------- drawing ----------
+  const stage = $("stage");
+  const fit = () => fitStage(stage);
+  addEventListener("resize", fit);
+  new ResizeObserver(fit).observe($("previewBox"));
+
+  function renderSongs() {
+    $("songs").innerHTML = "";
+    SONGS.forEach((s) => {
+      const b = document.createElement("button");
+      b.textContent = s.title;
+      b.className = s.id === viewSong ? "on" : "";
+      b.onclick = () => { viewSong = s.id; render(); scrollTo({ top: 0 }); };
+      $("songs").appendChild(b);
+    });
+  }
+
+  function lyricHTML(song, text) {
+    const ans = answersFor(song.id);
+    const frag = document.createDocumentFragment();
+    let missing = 0;
+    lyricParts(text).forEach((p) => {
+      if (p.t != null) {
+        p.t.split("\n").forEach((line, i) => {
+          if (i) frag.appendChild(document.createElement("br"));
+          frag.appendChild(document.createTextNode(line));
+        });
+      } else {
+        const a = (ans[p.a] || "").trim();
+        const s = document.createElement("span");
+        s.className = a ? "fill" : "fill empty";
+        s.textContent = a || " ";
+        if (!a) { s.title = song.prompts[p.a]; missing++; }
+        frag.appendChild(s);
+      }
+    });
+    return { frag, missing };
+  }
+
+  function renderCards() {
+    const song = songById(viewSong);
+    const slides = buildSlides(song);
+    const box = $("cards");
+    box.innerHTML = "";
+    let lyricNo = 0, blankNo = 0;
+    slides.forEach((slide, i) => {
+      if (i === 1) box.appendChild(Object.assign(document.createElement("div"), { className: "section", textContent: "1 · Ask the crowd" }));
+      if (slide.kind === "lyric" && lyricNo === 0) box.appendChild(Object.assign(document.createElement("div"), { className: "section", textContent: "2 · Sing it" }));
+      const card = document.createElement("div");
+      card.className = "card " + slide.kind;
+      card.dataset.index = i;
+      const num = document.createElement("div");
+      num.className = "num";
+      num.textContent = i + 1;
+      const body = document.createElement("div");
+      body.className = "body";
+      if (slide.kind === "blank") {
+        body.textContent = blankNo++ === 0 ? "Blank – start of song" : i === slides.length - 1 ? "Blank – end of song" : "Blank – before singing";
+      } else if (slide.kind === "prompt") {
+        const label = document.createElement("div");
+        label.className = "prompt-label";
+        label.textContent = slide.text;
+        const input = document.createElement("input");
+        input.placeholder = "Type their answer…";
+        input.autocomplete = "off";
+        input.enterKeyHint = "next";
+        input.value = answersFor(song.id)[slide.prompt] || "";
+        input.addEventListener("input", () => {
+          answersFor(song.id)[slide.prompt] = input.value;
+          refreshLyrics();
+          renderPreview();
+          push(250);
+        });
+        input.addEventListener("focus", () => goLive(i, false));
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); step(1, true); }
+        });
+        body.append(label, input);
+      } else {
+        lyricNo++;
+        const l = document.createElement("div");
+        l.className = "lyric-text";
+        l.dataset.text = slide.text;
+        body.appendChild(l);
+        const need = document.createElement("div");
+        need.className = "need";
+        body.appendChild(need);
+      }
+      card.append(num, body);
+      card.addEventListener("click", (e) => { if (e.target.tagName !== "INPUT") goLive(i); });
+      box.appendChild(card);
+    });
+    refreshLyrics();
+  }
+
+  function refreshLyrics() {
+    const song = songById(viewSong);
+    document.querySelectorAll(".lyric-text").forEach((l) => {
+      const { frag, missing } = lyricHTML(song, l.dataset.text);
+      l.innerHTML = "";
+      l.appendChild(frag);
+      l.nextElementSibling.textContent = missing ? `${missing} blank${missing > 1 ? "s" : ""} not filled in yet` : "";
+    });
+  }
+
+  function markLive() {
+    document.querySelectorAll(".card").forEach((c) => {
+      c.classList.toggle("live", state.live.song === viewSong && !state.live.blank && Number(c.dataset.index) === state.live.index);
+    });
+    $("blank").classList.toggle("on", !!state.live.blank);
+    $("previewBox").classList.toggle("live", !state.live.blank);
+    const song = songById(state.live.song);
+    $("liveTag").textContent = state.live.blank ? "· blank" : song ? `· ${song.title} ${state.live.index + 1}/${buildSlides(song).length}` : "";
+  }
+
+  function renderPreview() {
+    const song = songById(state.live.song);
+    const slide = song && !state.live.blank ? buildSlides(song)[state.live.index] : null;
+    renderSlide($("preview"), song, slide, state.answers);
+    fit();
+  }
+
+  function render() { renderSongs(); renderCards(); markLive(); renderPreview(); }
+
+  // ---------- control ----------
+  function goLive(index, scroll = true, focus = false) {
+    const changed = state.live.song !== viewSong || state.live.index !== index || state.live.blank;
+    state.live = { song: viewSong, index, blank: false };
+    markLive(); renderPreview();
+    if (changed) push(0);
+    const card = document.querySelector(`.card[data-index="${index}"]`);
+    if (card && scroll) card.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (card && focus) card.querySelector("input")?.focus({ preventScroll: true });
+  }
+
+  function step(dir, focus = false) {
+    if (state.live.song !== viewSong) { goLive(0); return; }
+    const max = buildSlides(songById(viewSong)).length - 1;
+    const i = Math.max(0, Math.min(max, state.live.index + (state.live.blank ? 0 : dir)));
+    goLive(i, true, focus);
+    if (!document.querySelector(`.card[data-index="${i}"] input`)) document.activeElement?.blur();
+  }
+
+  $("next").onclick = () => step(1, true);
+  $("prev").onclick = () => step(-1, true);
+  $("blank").onclick = () => {
+    state.live.blank = !state.live.blank;
+    markLive(); renderPreview(); push(0);
+  };
+  $("resetSong").onclick = () => {
+    const song = songById(viewSong);
+    if (!confirm(`Clear all answers for ${song.title}?`)) return;
+    state.answers[song.id] = [];
+    render(); push(0);
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === " ") { e.preventDefault(); step(1, true); }
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); step(-1, true); }
+    if (e.key === "b" || e.key === "B") $("blank").click();
+  });
+
+  render();
+  start();
+</script>
+</body>
+</html>
