@@ -69,7 +69,6 @@ window.SONGS = [
       "Something you don't like cleaning up",
       "Gross thing",
       "Scary animal",
-      "Who did you come with?",
       "Any kind of Christmas food",
       "What do you want for Christmas?",
       "Favorite color",
@@ -78,8 +77,8 @@ window.SONGS = [
       "You're a {0} one, {1}",
       "You really are a {2}",
       "You're as cuddly as a {3}",
-      "You're as charming as an {4},\n{5}",
-      "You're a {6} with a {7},\n{8} peel",
+      "You're as charming as an {4},\n{1}", // same person as the first "Who did you come with?"
+      "You're a {5} with a {6},\n{7} peel",
     ],
   },
 ];
