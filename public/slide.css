@@ -1,5 +1,12 @@
 @import url("https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,700&display=swap");
 
+/* The exact font the ProPresenter slides use (Bodoni 72 Oldstyle Bold, built into macOS). */
+@font-face {
+  font-family: "ProP Bodoni";
+  src: local("BodoniSvtyTwoOSITCTT-Bold"), local("Bodoni 72 Oldstyle Bold");
+  font-weight: 700;
+}
+
 /* A slide is drawn on a 1920x1080 stage and scaled to fit its box. */
 .stage {
   position: relative;
@@ -9,36 +16,33 @@
   background: #02031a url("/bg.jpg") center / cover no-repeat;
   overflow: hidden;
 }
+/* Matches the ProPresenter slides: Bodoni 72 Oldstyle Bold 80pt, white, all caps,
+   6pt letter spacing, soft shadow, in a centered 1874px-wide text box. */
 .slide {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 120px 140px;
+  padding: 60px 23px;
   transition: opacity 0.35s ease;
 }
 .slide-text {
-  font-family: "Bodoni 72 Oldstyle", "Bodoni Moda", "Bodoni 72", Didot, serif;
+  width: 1874px;
+  font-family: "ProP Bodoni", "Bodoni 72 Oldstyle", "Bodoni Moda", "Bodoni 72", Didot, serif;
   font-weight: 700;
+  font-size: 80px;
+  line-height: 1.2;
+  letter-spacing: 6px;
+  text-transform: uppercase;
   color: #fff;
   text-align: center;
-  line-height: 1.15;
-  word-spacing: 0.08em;
-  font-size: 120px;
-  text-wrap: balance;
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.55);
+  text-shadow: 3.5px 3.5px 5px rgba(0, 0, 0, 0.75);
 }
-.slide.prompt .slide-text { letter-spacing: 0.02em; }
-.slide-answer {
-  margin-top: 0.45em;
-  font-size: 0.8em;
-  color: #fd9a2d;
-  letter-spacing: 0;
+/* An answer sits on the blank's underline, like writing on the line. */
+.slide-text .fill {
+  text-decoration: underline;
+  text-decoration-thickness: 0.05em;
+  text-underline-offset: 0.12em;
 }
-.fill { color: #fd9a2d; }
-.fill.empty {
-  display: inline-block;
-  border-bottom: 0.06em solid #fd9a2d;
-  line-height: 0.9;
-}
+.slide-text .fill.empty { white-space: pre; }

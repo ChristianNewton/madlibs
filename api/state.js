@@ -1,12 +1,13 @@
-// Shared state between the worship leader page and the singing computer.
+// Shared state between the worship leader phones and the singing computer.
 // GET  /api/state?room=main  -> { answers, answersV, live, liveV }
-// POST /api/state?room=main  body { answers } and/or { live }
+// POST /api/state?room=main  body { set: { "deck:0": "beach ball", ... } } and/or { live }
 //      (send header x-leader-pin if LEADER_PIN is set)
 //
-// answers: what the worship leader typed, by song: { deck: ["beach ball", ...], ... }
-// live:    which slide the singing computer is showing, so the leader can follow along.
+// Each answer is saved on its own ("song:prompt number"), so two phones typing
+// at once can't overwrite each other: a phone only ever sends the boxes it changed.
+// live: which slide the singing computer is showing, so the leaders can follow along.
 //
-// Storage: Upstash Redis (add it from the Vercel Marketplace; it sets
+// Storage: one Redis hash per room in Upstash Redis (Vercel Marketplace sets
 // KV_REST_API_URL / KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).
 // Without it, state is kept in memory, which only works for local testing.
 
@@ -16,53 +17,93 @@ const PIN = process.env.LEADER_PIN || "";
 const TTL = 172800; // keep a room for 2 days
 const memory = globalThis.__madlibs || (globalThis.__madlibs = {});
 
-async function redis(cmd) {
-  const r = await fetch(URL_, {
+async function redis(path, body) {
+  const r = await fetch(URL_ + path, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify(cmd),
+    body: JSON.stringify(body),
   });
   if (!r.ok) throw new Error(`Redis ${r.status}`);
-  return (await r.json()).result;
+  return r.json();
 }
 
-async function save(key, value) {
-  if (!URL_) { memory[key] = value; return; }
-  await redis(["SET", key, JSON.stringify(value), "EX", TTL]);
+// All fields of the room's hash as an object.
+async function readRoom(key) {
+  if (!URL_) return { ...(memory[key] || {}) };
+  const flat = (await redis("", ["HGETALL", key])).result || [];
+  if (!Array.isArray(flat)) return flat || {};
+  const out = {};
+  for (let i = 0; i < flat.length; i += 2) out[flat[i]] = flat[i + 1];
+  return out;
 }
+
+// Set some fields of the room's hash, leaving every other field alone.
+async function writeRoom(key, fields) {
+  if (!URL_) { memory[key] = Object.assign(memory[key] || {}, fields); return; }
+  const pairs = Object.entries(fields).flat();
+  await redis("/pipeline", [["HSET", key, ...pairs], ["EXPIRE", key, TTL]]);
+}
+
+const validField = (k) => /^[a-z0-9-]{1,20}:\d{1,3}$/.test(k);
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const room = String(req.query.room || "main").replace(/[^a-z0-9-]/gi, "").slice(0, 40) || "main";
-  const aKey = `madlibs:${room}:answers`;
-  const lKey = `madlibs:${room}:live`;
+  const key = `madlibs:${room}`;
   try {
     if (req.method === "GET") {
-      // One MGET instead of two GETs: the pages poll about once a second.
-      const [a, l] = URL_
-        ? (await redis(["MGET", aKey, lKey])).map((raw) => (raw ? JSON.parse(raw) : null))
-        : [memory[aKey] || null, memory[lKey] || null];
+      const h = await readRoom(key);
+      const answers = {};
+      for (const [k, v] of Object.entries(h)) {
+        if (!validField(k)) continue;
+        const [song, i] = k.split(":");
+        (answers[song] ||= [])[Number(i)] = v;
+      }
+      // Fill gaps so the lists are plain arrays of strings.
+      for (const list of Object.values(answers)) for (let i = 0; i < list.length; i++) if (list[i] == null) list[i] = "";
+      let live = null;
+      try { live = h._live ? JSON.parse(h._live) : null; } catch {}
       return res.status(200).json({
-        answers: (a && a.answers) || {},
-        answersV: (a && a.v) || 0,
-        live: (l && l.live) || null,
-        liveV: (l && l.v) || 0,
+        answers,
+        answersV: Number(h._v || 0),
+        live,
+        liveV: Number(h._lv || 0),
         storage: URL_ ? "redis" : "memory",
         pinRequired: !!PIN,
       });
     }
+
     if (req.method === "POST") {
       if (PIN && req.headers["x-leader-pin"] !== PIN) return res.status(401).json({ error: "Wrong PIN" });
       let body = req.body;
       if (typeof body === "string") body = JSON.parse(body || "{}");
-      if (JSON.stringify(body || {}).length > 50000) return res.status(413).json({ error: "Too large" });
+      body = body || {};
+      if (JSON.stringify(body).length > 50000) return res.status(413).json({ error: "Too large" });
+
       const v = Date.now();
-      const jobs = [];
-      if (body && body.answers && typeof body.answers === "object") jobs.push(save(aKey, { answers: body.answers, v }));
-      if (body && "live" in body) jobs.push(save(lKey, { live: body.live || null, v }));
-      await Promise.all(jobs);
+      const fields = {};
+      if (body.set && typeof body.set === "object") {
+        for (const [k, val] of Object.entries(body.set)) {
+          if (validField(k)) fields[k] = String(val ?? "").slice(0, 200);
+        }
+      }
+      // Older pages sent every answer at once. Only take the filled-in ones, so a
+      // phone with an old or empty copy can never wipe out someone else's answers.
+      if (body.answers && typeof body.answers === "object") {
+        for (const [song, list] of Object.entries(body.answers)) {
+          if (!Array.isArray(list)) continue;
+          list.forEach((val, i) => {
+            const k = `${song}:${i}`;
+            if (validField(k) && String(val || "").trim()) fields[k] = String(val).slice(0, 200);
+          });
+        }
+      }
+      if (Object.keys(fields).length) fields._v = String(v);
+      if ("live" in body) { fields._live = JSON.stringify(body.live || null); fields._lv = String(v); }
+      if (Object.keys(fields).length) await writeRoom(key, fields);
       return res.status(200).json({ ok: true, v });
     }
+
     res.setHeader("Allow", "GET, POST");
     return res.status(405).end();
   } catch (e) {

@@ -57,6 +57,9 @@
     front = next;
   }
 
+  // Redraw once the Bodoni font has loaded, so the first slide isn't sized for a fallback font.
+  if (document.fonts) document.fonts.ready.then(() => { lastKey = ""; draw(); });
+
   Sync.onLocal(draw);
   Sync.onRemote(draw);
   Sync.bindKeys();

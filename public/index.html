@@ -55,25 +55,59 @@
   let answers = {};
   try { answers = JSON.parse(localStorage.getItem(backupKey) || "{}"); } catch {}
   let song = SONGS[0].id;
-  let loaded = false;
+  let warned = false;
   const songById = (id) => SONGS.find((s) => s.id === id);
 
   // ---------- sending ----------
-  let timer = null, sending = false, pending = false, lastSent = 0;
+  // Only the boxes typed in on this phone are sent ("deck:0" -> "beach ball"),
+  // so two leaders on two phones never overwrite each other's answers.
+  const dirty = {};     // changed here, not yet sent
+  const touched = {};   // field -> when it was last typed here
+  let timer = null, sending = false, lastSent = 0;
   function queueSend(ms = 300) {
     localStorage.setItem(backupKey, JSON.stringify(answers));
-    pending = true;
     setStatus("Saving…", true);
     clearTimeout(timer);
     timer = setTimeout(send, ms);
   }
   async function send() {
     if (sending) { timer = setTimeout(send, 300); return; }
-    sending = true; pending = false;
-    const ok = await Sync.post({ answers }, true);
+    const batch = Object.assign({}, dirty);
+    if (!Object.keys(batch).length) return;
+    for (const k in batch) delete dirty[k];
+    sending = true;
+    const ok = await Sync.post({ set: batch }, true);
     sending = false;
-    if (ok) { lastSent = Date.now(); if (!pending) setStatus("Sent", true); }
-    else { setStatus("Not sent – retrying", false); pending = true; timer = setTimeout(send, 1500); }
+    if (ok) {
+      lastSent = Date.now();
+      if (!Object.keys(dirty).length) setStatus("Sent", true); else send();
+    } else {
+      // Put them back (unless typed again since) and retry.
+      for (const k in batch) if (!(k in dirty)) dirty[k] = batch[k];
+      setStatus("Not sent – retrying", false);
+      timer = setTimeout(send, 1500);
+    }
+  }
+
+  // Take answers typed on other phones, except boxes being edited here.
+  function mergeRemote(remoteAnswers) {
+    let changed = false;
+    const focused = document.activeElement && document.activeElement.dataset.i != null ? `${song}:${document.activeElement.dataset.i}` : null;
+    for (const [sid, list] of Object.entries(remoteAnswers || {})) {
+      (list || []).forEach((val, i) => {
+        const k = `${sid}:${i}`;
+        if (k in dirty || k === focused || Date.now() - (touched[k] || 0) < 4000) return;
+        const mine = (answers[sid] || [])[i] || "";
+        if ((val || "") !== mine) { (answers[sid] ||= [])[i] = val || ""; changed = true; }
+      });
+    }
+    if (changed) {
+      localStorage.setItem(backupKey, JSON.stringify(answers));
+      document.querySelectorAll("#prompts input").forEach((inp) => {
+        if (inp !== document.activeElement) inp.value = (answers[song] || [])[inp.dataset.i] || "";
+      });
+      drawCount();
+    }
   }
   function setStatus(text, ok) { $("dot").className = "dot " + (ok ? "ok" : "bad"); $("conn").textContent = text; }
 
@@ -109,6 +143,8 @@
       input.value = (answers[s.id] || [])[i] || "";
       input.addEventListener("input", () => {
         (answers[s.id] ||= [])[i] = input.value;
+        dirty[`${s.id}:${i}`] = input.value;
+        touched[`${s.id}:${i}`] = Date.now();
         drawLines(); drawCount();
         queueSend();
       });
@@ -152,16 +188,13 @@
   function drawAll() { drawSongs(); drawPrompts(); drawLines(); }
 
   Sync.onRemote((r) => {
-    if (!loaded && r.online) {
-      loaded = true;
-      // Pick up answers already on the server (for example after a reload).
-      if (r.answersV) { answers = Object.assign({}, answers, r.answers); drawPrompts(); }
-      if (r.storage === "memory") {
-        $("banner").className = "banner warn";
-        $("banner").textContent = "Storage isn't set up on Vercel yet, so answers may not reach the singing computer. See the README.";
-      }
+    if (r.online) mergeRemote(r.answers);
+    if (!warned && r.storage === "memory") {
+      warned = true;
+      $("banner").className = "banner warn";
+      $("banner").textContent = "Storage isn't set up on Vercel yet, so answers may not reach the singing computer. See the README.";
     }
-    if (!sending && !pending) setStatus(r.online ? (lastSent ? "Sent" : "Online") : "Offline", r.online);
+    if (!sending && !Object.keys(dirty).length) setStatus(r.online ? (lastSent ? "Sent" : "Online") : "Offline", r.online);
     drawLines();
   });
 

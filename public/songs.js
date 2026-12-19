@@ -135,10 +135,10 @@ window.renderSlide = function (el, song, slide, answers) {
   text.className = "slide-text";
   window.fillLyric(text, slide.text, answers);
   el.appendChild(text);
-  // Shrink long slides until they fit.
-  let size = 130;
+  // 80px like ProPresenter; shrink only if a long answer won't fit.
+  let size = 80;
   text.style.fontSize = size + "px";
-  const maxW = 1920 - 280, maxH = 1080 - 240;
+  const maxW = 1874, maxH = 1080 - 120;
   while (size > 40 && (text.scrollHeight > maxH || text.scrollWidth > maxW)) {
     size -= 4;
     text.style.fontSize = size + "px";
