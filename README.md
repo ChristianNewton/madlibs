@@ -26,15 +26,20 @@ ProPresenter still runs the prompt slides as normal. This app takes over once it
 
 ## Sending the output over NDI
 
-A browser can't send NDI by itself, so use OBS (free) to capture the output window:
+A browser can't send NDI by itself. The setup we use is a second display plus **NDI Scan Converter** (part of the free [NDI Tools for Mac](https://ndi.video/tools/)).
 
-1. Install [OBS Studio](https://obsproject.com) and the [DistroAV](https://github.com/DistroAV/DistroAV) plugin (formerly obs-ndi). DistroAV also needs the NDI runtime, and its installer explains how to get it.
-2. In OBS, set **Settings → Video** to 1920×1080.
-3. Add a **macOS Screen Capture** source, set its method to **Window Capture**, and choose the "Mad Libs Output" window. Resize it to fill the canvas.
-4. Turn on **Tools → DistroAV NDI Settings → Main Output**.
+1. Give the singing computer a second display at 1920×1080: a real monitor, or an HDMI dummy plug if nobody needs to see it. Set the resolution in **System Settings → Displays**.
+2. Open `/operator` on the main display and click **Open output window**. Drag that window onto the second display, then double-click it to go full screen.
+3. Allow Scan Converter in **System Settings → Privacy & Security → Screen & System Audio Recording**, then reopen it.
+4. In Scan Converter's menu bar icon, choose the **Mad Libs Output** window as the source, not Desktop (on a Mac with more than one display, Desktop can't pick one screen). Turn on **Auto Refresh** and mute audio.
 5. In ProPresenter or your switcher, add the NDI source from the singing computer.
 
-Make the output window big (or full screen) before capturing it, so the text stays sharp. Keep using the operator window to advance the slides.
+Things to avoid:
+
+- **Don't use a browser tab, a minimized window, or a window hidden behind others.** Browsers stop drawing (or slow down) pages nobody can see, so the feed can freeze.
+- **Keep the mouse off the output display.** Moving the mouse over the output briefly shows a keyboard hint. Advance from the operator window or a clicker.
+
+If the second display is a real monitor near the switcher, you can skip NDI and send its HDMI straight in.
 
 ## Make it a Mac app
 
