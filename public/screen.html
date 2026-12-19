@@ -3,68 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mad Libs – Screen</title>
+<title>Mad Libs Output</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
 <link rel="stylesheet" href="/slide.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body.idle { cursor: none; }
   #frame { position: fixed; inset: 0; }
   #frame .stage { position: absolute; top: 0; left: 0; }
-  #status {
-    position: fixed; left: 16px; bottom: 12px; font: 13px system-ui, sans-serif;
-    color: rgba(255,255,255,0.55); cursor: default; transition: opacity 1s;
+  #hint {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    font: 14px system-ui, sans-serif; color: #fff; background: rgba(0,0,0,0.7);
+    padding: 8px 14px; border-radius: 8px; transition: opacity 0.6s; white-space: nowrap;
   }
-  #status.hide { opacity: 0; }
+  body.idle #hint { opacity: 0; }
 </style>
 </head>
 <body>
 <div id="frame"><div class="stage" id="stage"><div class="slide blank" id="a"></div><div class="slide blank" id="b" style="opacity:0"></div></div></div>
-<div id="status">Waiting for the leader… (click to go full screen)</div>
+<div id="hint">Double-click for full screen · → / clicker = next · ← = back · B = blank</div>
 <script src="/songs.js"></script>
+<script src="/sync.js"></script>
 <script>
-  const room = new URLSearchParams(location.search).get("room") || "main";
   const stage = document.getElementById("stage");
   const layers = [document.getElementById("a"), document.getElementById("b")];
-  const status = document.getElementById("status");
-  let front = 0, lastV = -1, lastKey = "";
+  let front = 0, lastKey = "";
 
   const fit = () => fitStage(stage);
   addEventListener("resize", fit); fit();
-  document.addEventListener("click", () => {
+  document.addEventListener("dblclick", () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.();
   });
 
-  function show(state) {
-    const live = state.live;
-    const song = live && SONGS.find((s) => s.id === live.song);
-    const slide = song && !live.blank ? buildSlides(song)[live.index] : null;
-    const key = slide ? `${song.id}:${live.index}` : "none";
-    if (key === lastKey) {
-      // Same slide: just refresh the words in place (an answer was typed).
-      renderSlide(layers[front], song, slide, state.answers);
-      return;
-    }
+  // Hide the mouse and the hint when nothing moves.
+  let idleTimer;
+  function wake() { document.body.classList.remove("idle"); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add("idle"), 2500); }
+  addEventListener("mousemove", wake); wake();
+
+  function draw() {
+    const l = Sync.local;
+    const song = SONGS.find((s) => s.id === l.song);
+    const slide = song && !l.blank ? buildSlides(song)[l.index] : null;
+    const key = slide && slide.kind !== "blank" ? `${song.id}:${l.index}` : "none";
+    const answers = song ? Sync.answersFor(song.id) : [];
+    if (key === lastKey) { renderSlide(layers[front], song, slide, answers); return; }
     lastKey = key;
     const next = 1 - front;
-    renderSlide(layers[next], song, slide, state.answers);
+    renderSlide(layers[next], song, slide, answers);
     layers[next].style.opacity = 1;
     layers[front].style.opacity = 0;
     front = next;
   }
 
-  async function poll() {
-    try {
-      const r = await fetch(`/api/state?room=${encodeURIComponent(room)}`, { cache: "no-store" });
-      const state = await r.json();
-      if (state.v !== lastV) { lastV = state.v; show(state); }
-      status.textContent = state.v ? "Connected" : "Connected – waiting for the leader… (click to go full screen)";
-      status.classList.toggle("hide", !!state.v);
-    } catch (e) {
-      status.textContent = "Reconnecting…";
-      status.classList.remove("hide");
-    }
-    setTimeout(poll, 700);
-  }
-  poll();
+  Sync.onLocal(draw);
+  Sync.onRemote(draw);
+  Sync.bindKeys();
+  Sync.start(1000);
+  draw();
 </script>
 </body>
 </html>

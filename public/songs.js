@@ -1,6 +1,6 @@
 // Mad lib songs, taken from the "Christmas Campus Pre-service" ProPresenter playlist.
 // In a lyric, {n} is filled with the answer to prompt n (counting from 0).
-// Slides play in the same order as ProPresenter: blank, prompts, blank, lyrics, blank.
+// ProPresenter shows the prompts; this app only shows the lyric slides: blank, lyrics, blank.
 window.SONGS = [
   {
     id: "deck",
@@ -84,65 +84,9 @@ window.SONGS = [
   },
 ];
 
-// Every song as one ordered list of slides, like the ProPresenter cues.
+// The slides this app shows for a song: blank, every lyric, blank.
 window.buildSlides = function (song) {
-  const slides = [{ kind: "blank" }];
-  song.prompts.forEach((p, i) => slides.push({ kind: "prompt", prompt: i, text: p }));
-  slides.push({ kind: "blank" });
-  song.lyrics.forEach((l) => slides.push({ kind: "lyric", text: l }));
-  slides.push({ kind: "blank" });
-  return slides;
-};
-
-// Draw one slide into an element. Used by the big screen and the leader's preview.
-window.renderSlide = function (el, song, slide, answers) {
-  el.textContent = "";
-  el.className = "slide " + (slide ? slide.kind : "blank");
-  if (!song || !slide || slide.kind === "blank") return;
-  const ans = (answers && answers[song.id]) || [];
-  const text = document.createElement("div");
-  text.className = "slide-text";
-  if (slide.kind === "prompt") {
-    text.textContent = slide.text.toUpperCase();
-    const a = (ans[slide.prompt] || "").trim();
-    if (a) {
-      const s = document.createElement("div");
-      s.className = "slide-answer";
-      s.textContent = a;
-      text.appendChild(s);
-    }
-  } else {
-    window.lyricParts(slide.text).forEach((p) => {
-      if (p.t != null) {
-        p.t.split("\n").forEach((line, i) => {
-          if (i) text.appendChild(document.createElement("br"));
-          text.appendChild(document.createTextNode(line));
-        });
-      } else {
-        const s = document.createElement("span");
-        const a = (ans[p.a] || "").trim();
-        s.className = a ? "fill" : "fill empty";
-        s.textContent = a || " ".repeat(10);
-        text.appendChild(s);
-      }
-    });
-  }
-  el.appendChild(text);
-  // Shrink long slides until they fit inside the 1920x1080 stage.
-  let size = slide.kind === "prompt" ? 110 : 130;
-  text.style.fontSize = size + "px";
-  const maxW = 1920 - 280, maxH = 1080 - 240;
-  while (size > 40 && (text.scrollHeight > maxH || text.scrollWidth > maxW)) {
-    size -= 4;
-    text.style.fontSize = size + "px";
-  }
-};
-
-// Scale a 1920x1080 .stage to fill its parent, keeping 16:9.
-window.fitStage = function (stage) {
-  const box = stage.parentElement.getBoundingClientRect();
-  const s = Math.min(box.width / 1920, box.height / 1080);
-  stage.style.transform = `translate(${(box.width - 1920 * s) / 2}px, ${(box.height - 1080 * s) / 2}px) scale(${s})`;
+  return [{ kind: "blank" }, ...song.lyrics.map((text) => ({ kind: "lyric", text })), { kind: "blank" }];
 };
 
 // Split a lyric into text and answer pieces: [{t:"Deck the "}, {a:0}, ...]
@@ -157,4 +101,53 @@ window.lyricParts = function (text) {
   }
   if (last < text.length) parts.push({ t: text.slice(last) });
   return parts;
+};
+
+// Fill an element with a lyric, answers wrapped in <span class="fill">.
+// answers is the list of answers for this song.
+window.fillLyric = function (el, text, answers, blankWidth) {
+  el.textContent = "";
+  let missing = 0;
+  window.lyricParts(text).forEach((p) => {
+    if (p.t != null) {
+      p.t.split("\n").forEach((line, i) => {
+        if (i) el.appendChild(document.createElement("br"));
+        el.appendChild(document.createTextNode(line));
+      });
+    } else {
+      const a = String((answers && answers[p.a]) || "").trim();
+      const s = document.createElement("span");
+      s.className = a ? "fill" : "fill empty";
+      s.textContent = a || " ".repeat(blankWidth || 10);
+      if (!a) missing++;
+      el.appendChild(s);
+    }
+  });
+  return missing;
+};
+
+// Draw one slide on a 1920x1080 .stage layer.
+window.renderSlide = function (el, song, slide, answers) {
+  el.textContent = "";
+  el.className = "slide " + (slide ? slide.kind : "blank");
+  if (!song || !slide || slide.kind === "blank") return;
+  const text = document.createElement("div");
+  text.className = "slide-text";
+  window.fillLyric(text, slide.text, answers);
+  el.appendChild(text);
+  // Shrink long slides until they fit.
+  let size = 130;
+  text.style.fontSize = size + "px";
+  const maxW = 1920 - 280, maxH = 1080 - 240;
+  while (size > 40 && (text.scrollHeight > maxH || text.scrollWidth > maxW)) {
+    size -= 4;
+    text.style.fontSize = size + "px";
+  }
+};
+
+// Scale a 1920x1080 .stage to fill its parent, keeping 16:9.
+window.fitStage = function (stage) {
+  const box = stage.parentElement.getBoundingClientRect();
+  const s = Math.min(box.width / 1920, box.height / 1080);
+  stage.style.transform = `translate(${(box.width - 1920 * s) / 2}px, ${(box.height - 1080 * s) / 2}px) scale(${s})`;
 };

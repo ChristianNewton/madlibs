@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d2b">
+<title>Mad Libs Operator</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/slide.css">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  .wrap { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; padding: 16px; max-width: 1500px; margin: 0 auto; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+  .previews { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; align-items: end; }
+  .previews h2 { margin-bottom: 6px; }
+  .controls { display: flex; gap: 10px; margin: 14px 0 6px; }
+  .controls button { flex: 1; border: 0; border-radius: 12px; padding: 18px; font-weight: 700; font-size: 18px; cursor: pointer; }
+  .controls .prev { background: var(--panel2); color: var(--text); }
+  .controls .blk { background: var(--panel); color: var(--muted); border: 1px solid var(--line); flex: 0.6; }
+  .controls .blk.on { background: var(--danger); color: #fff; border-color: var(--danger); }
+  .controls .next { background: var(--accent); color: #1a1000; flex: 1.6; }
+  .keys { font-size: 13px; color: var(--muted); }
+  .keys kbd { background: var(--panel2); border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, monospace; }
+
+  .lines { margin-top: 18px; }
+  .line { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 10px; cursor: pointer; border: 2px solid transparent; }
+  .line:hover { background: var(--panel); }
+  .line.live { border-color: var(--live); background: var(--panel2); }
+  .line .n { color: var(--muted); font-size: 12px; min-width: 22px; }
+  .line.blankline { color: var(--muted); font-style: italic; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; font-weight: 600; }
+  td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.p { font-size: 14px; color: var(--muted); width: 38%; }
+  td.wl { color: var(--accent); font-weight: 600; width: 26%; word-break: break-word; }
+  td.wl.none { color: var(--muted); font-weight: 400; }
+  td input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #0a0c26; color: var(--accent); font-weight: 600; }
+  td input:not(:placeholder-shown) { border-color: var(--accent); }
+  .manual-note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>🎄 Mad Libs · Singing</h1>
+    <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span></span>
+    <button class="link" id="openOut">Open output window ↗</button>
+  </div>
+  <div class="songs" id="songs"></div>
+</header>
+
+<div class="wrap">
+  <section>
+    <div class="previews">
+      <div>
+        <h2>On the screen <b id="liveTag"></b></h2>
+        <div class="preview-box live" id="nowBox"><div class="stage" id="nowStage"><div class="slide blank" id="now"></div></div></div>
+      </div>
+      <div>
+        <h2>Next</h2>
+        <div class="preview-box" id="nextBox"><div class="stage" id="nextStage"><div class="slide blank" id="next"></div></div></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="prev" id="bPrev">◀ Back</button>
+      <button class="blk" id="bBlank">Blank</button>
+      <button class="next" id="bNext">Next ▶</button>
+    </div>
+    <div class="keys"><kbd>→</kbd> <kbd>Space</kbd> or clicker = next · <kbd>←</kbd> = back · <kbd>B</kbd> = blank · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> = pick song. Keys also work in the output window.</div>
+    <div class="lines" id="lines"></div>
+  </section>
+
+  <section>
+    <div class="banner" id="banner"></div>
+    <h2>Answers</h2>
+    <table>
+      <thead><tr><th>Prompt</th><th>From worship leader</th><th>Manual entry</th></tr></thead>
+      <tbody id="answers"></tbody>
+    </table>
+    <p class="manual-note">Anything typed in <b>Manual entry</b> is used instead of the worship leader's answer. It's saved on this computer, so it works with no internet.</p>
+    <div class="tools"><button class="small" id="clearManual">Clear manual entries for this song</button></div>
+  </section>
+</div>
+
+<script src="/songs.js"></script>
+<script src="/sync.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const songById = (id) => SONGS.find((s) => s.id === id) || SONGS[0];
+
+  // ---------- previews ----------
+  const stages = [$("nowStage"), $("nextStage")];
+  const fitAll = () => stages.forEach(fitStage);
+  addEventListener("resize", fitAll);
+  new ResizeObserver(fitAll).observe($("nowBox"));
+
+  let outWin = null;
+  $("openOut").onclick = () => {
+    outWin = window.open("/screen" + Sync.q, "madlibs-output", "width=1280,height=720");
+  };
+
+  // ---------- song tabs ----------
+  function drawSongs() {
+    $("songs").innerHTML = "";
+    SONGS.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.textContent = `${i + 1}  ${s.title}`;
+      b.className = s.id === Sync.local.song ? "on" : "";
+      b.onclick = () => Sync.go(s.id, 0);
+      $("songs").appendChild(b);
+    });
+  }
+
+  // ---------- answers table (rebuilt only when the song changes, so typing isn't interrupted) ----------
+  let tableSong = null;
+  function buildTable() {
+    const song = songById(Sync.local.song);
+    tableSong = song.id;
+    const body = $("answers");
+    body.innerHTML = "";
+    song.prompts.forEach((p, i) => {
+      const tr = document.createElement("tr");
+      const tdP = document.createElement("td"); tdP.className = "p"; tdP.textContent = `${i + 1}. ${p}`;
+      const tdW = document.createElement("td"); tdW.className = "wl"; tdW.dataset.i = i;
+      const tdM = document.createElement("td");
+      const input = document.createElement("input");
+      input.placeholder = "Type to override";
+      input.autocomplete = "off";
+      input.dataset.i = i;
+      input.value = (Sync.local.manual[song.id] || [])[i] || "";
+      input.addEventListener("input", () => {
+        const manual = Object.assign({}, Sync.local.manual);
+        const list = (manual[song.id] || []).slice();
+        list[i] = input.value;
+        manual[song.id] = list;
+        Sync.setLocal({ manual });
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === "Tab" && !e.shiftKey) {
+          const nextInput = body.querySelector(`input[data-i="${i + 1}"]`);
+          if (e.key === "Enter") { e.preventDefault(); nextInput ? nextInput.focus() : input.blur(); }
+        }
+        if (e.key === "Escape") input.blur();
+      });
+      tdM.appendChild(input);
+      tr.append(tdP, tdW, tdM);
+      body.appendChild(tr);
+    });
+  }
+  function fillWL() {
+    const song = songById(Sync.local.song);
+    const wl = Sync.remote.answers[song.id] || [];
+    document.querySelectorAll("td.wl").forEach((td) => {
+      const v = String(wl[td.dataset.i] || "").trim();
+      td.textContent = v || "—";
+      td.classList.toggle("none", !v);
+    });
+    // Keep inputs in step with the other window, unless someone is typing in them.
+    const manual = Sync.local.manual[song.id] || [];
+    document.querySelectorAll("#answers input").forEach((inp) => {
+      if (document.activeElement !== inp) inp.value = manual[inp.dataset.i] || "";
+    });
+  }
+
+  // ---------- lyric list ----------
+  function drawLines() {
+    const l = Sync.local;
+    const song = songById(l.song);
+    const answers = Sync.answersFor(song.id);
+    const box = $("lines");
+    box.innerHTML = "";
+    buildSlides(song).forEach((slide, i, all) => {
+      const row = document.createElement("div");
+      row.className = "line" + (slide.kind === "blank" ? " blankline" : "") + (!l.blank && l.index === i ? " live" : "");
+      const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
+      const t = document.createElement("span"); t.className = "lyric-text";
+      if (slide.kind === "blank") t.textContent = i === 0 ? "Blank – start" : "Blank – end";
+      else fillLyric(t, slide.text, answers, 6);
+      row.append(n, t);
+      row.onclick = () => Sync.go(song.id, i);
+      box.appendChild(row);
+    });
+  }
+
+  function draw() {
+    const l = Sync.local;
+    const song = songById(l.song);
+    const slides = buildSlides(song);
+    const answers = Sync.answersFor(song.id);
+    renderSlide($("now"), song, l.blank ? null : slides[l.index], answers);
+    const nextIdx = l.blank ? l.index : Math.min(slides.length - 1, l.index + 1);
+    renderSlide($("next"), song, nextIdx === l.index && !l.blank ? null : slides[nextIdx], answers);
+    fitAll();
+    $("liveTag").textContent = l.blank ? "· BLANK" : `· ${l.index + 1} of ${slides.length}`;
+    $("bBlank").classList.toggle("on", !!l.blank);
+    $("nowBox").classList.toggle("live", !l.blank);
+    drawSongs();
+    if (tableSong !== song.id) buildTable();
+    fillWL();
+    drawLines();
+    drawStatus();
+  }
+
+  function drawStatus() {
+    const r = Sync.remote;
+    const song = songById(Sync.local.song);
+    const got = (r.answers[song.id] || []).filter((x) => String(x || "").trim()).length;
+    if (r.online) {
+      $("dot").className = "dot ok";
+      $("conn").textContent = "Online";
+      $("banner").className = "banner ok";
+      $("banner").textContent = `Getting answers from the worship leader: ${got} of ${song.prompts.length} for ${song.title}.`;
+    } else {
+      $("dot").className = "dot bad";
+      $("conn").textContent = "Offline";
+      $("banner").className = "banner bad";
+      $("banner").textContent = "Can't reach the worship leader's answers. The screen keeps working: type any missing answers under Manual entry.";
+    }
+  }
+
+  $("bNext").onclick = () => Sync.step(1);
+  $("bPrev").onclick = () => Sync.step(-1);
+  $("bBlank").onclick = () => Sync.go(Sync.local.song, Sync.local.index, !Sync.local.blank);
+  $("clearManual").onclick = () => {
+    const song = songById(Sync.local.song);
+    if (!confirm(`Clear the manual entries for ${song.title}?`)) return;
+    const manual = Object.assign({}, Sync.local.manual, { [song.id]: [] });
+    Sync.setLocal({ manual });
+    buildTable(); draw();
+  };
+
+  Sync.onLocal(draw);
+  Sync.onRemote(draw);
+  Sync.bindKeys();
+  Sync.start(1000);
+  draw();
+</script>
+</body>
+</html>
