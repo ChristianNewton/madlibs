@@ -21,6 +21,9 @@
   .line.live { border-color: var(--live); background: var(--panel2); }
   .other { color: var(--muted); font-size: 14px; }
   .other a { color: var(--muted); }
+  .who { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .who label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .who input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #0a0c26; color: var(--text); }
   .saved { font-size: 12px; color: var(--muted); margin-left: auto; font-weight: 400; }
 </style>
 </head>
@@ -35,6 +38,7 @@
 
 <main>
   <div class="banner" id="banner"></div>
+  <div class="who"><label for="who">Your name</label><input id="who" maxlength="30" autocomplete="off" placeholder="So the tech booth knows this phone"></div>
   <h2>Type what the crowd says <span id="count"></span></h2>
   <div id="prompts"></div>
 
@@ -93,12 +97,15 @@
   function mergeRemote(remoteAnswers) {
     let changed = false;
     const focused = document.activeElement && document.activeElement.dataset.i != null ? `${song}:${document.activeElement.dataset.i}` : null;
-    for (const [sid, list] of Object.entries(remoteAnswers || {})) {
-      (list || []).forEach((val, i) => {
-        const k = `${sid}:${i}`;
+    // The server is the source of truth: a box missing there is empty.
+    for (const sg of SONGS) {
+      const list = (remoteAnswers || {})[sg.id] || [];
+      sg.prompts.forEach((_, i) => {
+        const k = `${sg.id}:${i}`;
         if (k in dirty || k === focused || Date.now() - (touched[k] || 0) < 4000) return;
-        const mine = (answers[sid] || [])[i] || "";
-        if ((val || "") !== mine) { (answers[sid] ||= [])[i] = val || ""; changed = true; }
+        const val = list[i] || "";
+        const mine = (answers[sg.id] || [])[i] || "";
+        if (val !== mine) { (answers[sg.id] ||= [])[i] = val; changed = true; }
       });
     }
     if (changed) {
@@ -118,7 +125,7 @@
       const b = document.createElement("button");
       b.textContent = s.title;
       b.className = s.id === song ? "on" : "";
-      b.onclick = () => { song = s.id; drawAll(); scrollTo({ top: 0 }); };
+      b.onclick = () => { song = s.id; drawAll(); scrollTo({ top: 0 }); checkIn(); };
       $("songs").appendChild(b);
     });
   }
@@ -187,6 +194,29 @@
 
   function drawAll() { drawSongs(); drawPrompts(); drawLines(); }
 
+  // ---------- check-in ----------
+  // Every few seconds this phone tells the server it's here, so the operator
+  // can see which phones are connected, which song they're on and how far along.
+  const phoneId = localStorage.getItem("madlibs:phone") || (() => {
+    const id = Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+    localStorage.setItem("madlibs:phone", id);
+    return id;
+  })();
+  $("who").value = localStorage.getItem("madlibs:name") || "";
+  function checkIn() {
+    const s = songById(song);
+    const filled = (answers[s.id] || []).filter((x) => String(x || "").trim()).length;
+    Sync.post({ presence: { id: phoneId, name: $("who").value.trim(), song: s.id, filled } }, false);
+  }
+  let nameTimer;
+  $("who").addEventListener("input", () => {
+    localStorage.setItem("madlibs:name", $("who").value);
+    clearTimeout(nameTimer);
+    nameTimer = setTimeout(checkIn, 600);
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkIn(); });
+  setInterval(checkIn, 5000);
+
   Sync.onRemote((r) => {
     if (r.online) mergeRemote(r.answers);
     if (!warned && r.storage === "memory") {
@@ -200,6 +230,7 @@
 
   drawAll();
   Sync.start(1500);
+  checkIn();
 </script>
 </body>
 </html>

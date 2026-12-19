@@ -10,6 +10,7 @@
   const lastKey = `madlibs:remote:${room}`;
   try { Object.assign(remote, JSON.parse(localStorage.getItem(lastKey) || "{}"), { online: false }); } catch {}
   const listeners = [];
+  const pollListeners = []; // called after every poll, even if nothing changed
   let pollMs = 1000;
 
   if ("serviceWorker" in navigator && location.protocol === "https:") {
@@ -23,6 +24,7 @@
       const s = await r.json();
       const changed = s.answersV !== remote.answersV || s.liveV !== remote.liveV || !remote.online;
       Object.assign(remote, s, { online: true, lastOk: Date.now() });
+      pollListeners.forEach((f) => f(remote));
       if (changed) {
         localStorage.setItem(lastKey, JSON.stringify({ answers: remote.answers, answersV: remote.answersV }));
         listeners.forEach((f) => f(remote));
@@ -31,6 +33,7 @@
       const was = remote.online;
       remote.online = false;
       if (was) listeners.forEach((f) => f(remote));
+      pollListeners.forEach((f) => f(remote));
     }
     setTimeout(poll, pollMs);
   }
@@ -114,6 +117,7 @@
     get local() { return local; },
     setLocal,
     onRemote: (f) => listeners.push(f),
+    onPoll: (f) => pollListeners.push(f),
     onLocal: (f) => localListeners.push(f),
     start(ms) { pollMs = ms || 1000; poll(); },
   };

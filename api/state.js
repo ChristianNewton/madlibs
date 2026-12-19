@@ -6,6 +6,8 @@
 // Each answer is saved on its own ("song:prompt number"), so two phones typing
 // at once can't overwrite each other: a phone only ever sends the boxes it changed.
 // live: which slide the singing computer is showing, so the leaders can follow along.
+// presence: { id, name, song, filled } sent by each phone every few seconds, so the
+//   operator can see which phones are connected. Returned as phones: [{ ..., ago }].
 //
 // Storage: one Redis hash per room in Upstash Redis (Vercel Marketplace sets
 // KV_REST_API_URL / KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).
@@ -61,6 +63,18 @@ module.exports = async (req, res) => {
       }
       // Fill gaps so the lists are plain arrays of strings.
       for (const list of Object.values(answers)) for (let i = 0; i < list.length; i++) if (list[i] == null) list[i] = "";
+      // Phones that checked in during the last 10 minutes, newest first.
+      const now = Date.now();
+      const phones = [];
+      for (const [k, v] of Object.entries(h)) {
+        if (!k.startsWith("_p:")) continue;
+        try {
+          const p = JSON.parse(v);
+          const ago = Math.max(0, Math.round((now - p.t) / 1000));
+          if (ago < 600) phones.push({ id: k.slice(3), name: p.name || "", song: p.song || "", filled: p.filled || 0, ago });
+        } catch {}
+      }
+      phones.sort((a, b) => a.ago - b.ago);
       let live = null;
       try { live = h._live ? JSON.parse(h._live) : null; } catch {}
       return res.status(200).json({
@@ -68,6 +82,8 @@ module.exports = async (req, res) => {
         answersV: Number(h._v || 0),
         live,
         liveV: Number(h._lv || 0),
+        phones,
+        serverTime: now,
         storage: URL_ ? "redis" : "memory",
         pinRequired: !!PIN,
       });
@@ -99,6 +115,15 @@ module.exports = async (req, res) => {
         }
       }
       if (Object.keys(fields).length) fields._v = String(v);
+      const p = body.presence;
+      if (p && typeof p === "object" && /^[a-z0-9]{4,16}$/.test(String(p.id || ""))) {
+        fields[`_p:${p.id}`] = JSON.stringify({
+          name: String(p.name || "").slice(0, 30),
+          song: String(p.song || "").slice(0, 20),
+          filled: Math.max(0, Math.min(99, Number(p.filled) || 0)),
+          t: v,
+        });
+      }
       if ("live" in body) { fields._live = JSON.stringify(body.live || null); fields._lv = String(v); }
       if (Object.keys(fields).length) await writeRoom(key, fields);
       return res.status(200).json({ ok: true, v });
