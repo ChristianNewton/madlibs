@@ -39,3 +39,5 @@ h2 b { color: var(--live); }
 
 button.small { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
 button.small:hover { color: var(--text); }
+button.danger { background: none; border: 1px solid var(--danger); color: var(--danger); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
+button.danger:hover { background: var(--danger); color: #fff; }

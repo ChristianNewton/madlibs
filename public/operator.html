@@ -81,7 +81,10 @@
       <tbody id="answers"></tbody>
     </table>
     <p class="manual-note">Anything typed in <b>Manual entry</b> is used instead of the worship leader's answer. It's saved on this computer, so it works with no internet.</p>
-    <div class="tools"><button class="small" id="clearManual">Clear manual entries for this song</button></div>
+    <div class="tools">
+      <button class="danger" id="resetSong">Reset this song</button>
+      <button class="small" id="clearManual">Clear manual entries only</button>
+    </div>
   </section>
 </div>
 
@@ -198,6 +201,7 @@
     $("bBlank").classList.toggle("on", !!l.blank);
     $("nowBox").classList.toggle("live", !l.blank);
     drawSongs();
+    $("resetSong").textContent = `Reset ${song.title}`;
     if (tableSong !== song.id) buildTable();
     fillWL();
     drawLines();
@@ -224,6 +228,20 @@
   $("bNext").onclick = () => Sync.step(1);
   $("bPrev").onclick = () => Sync.step(-1);
   $("bBlank").onclick = () => Sync.go(Sync.local.song, Sync.local.index, !Sync.local.blank);
+  // Clears every answer for the song (from all worship leader phones and manual entry)
+  // and goes back to the blank at the start, ready for the next service.
+  $("resetSong").onclick = async () => {
+    const song = songById(Sync.local.song);
+    if (!confirm(`Reset ${song.title}?\n\nThis clears every answer for this song, on all the worship leaders' phones and in manual entry, and goes back to the start of the song.`)) return;
+    const set = {};
+    song.prompts.forEach((_, i) => (set[`${song.id}:${i}`] = ""));
+    Sync.remote.answers[song.id] = song.prompts.map(() => "");
+    Sync.setLocal({ manual: Object.assign({}, Sync.local.manual, { [song.id]: [] }) });
+    Sync.go(song.id, 0);
+    buildTable(); draw();
+    const ok = await Sync.post({ set }, true);
+    if (!ok) alert("Couldn't reach the server, so the worship leaders' answers for this song weren't cleared. Check the internet connection and press Reset again.");
+  };
   $("clearManual").onclick = () => {
     const song = songById(Sync.local.song);
     if (!confirm(`Clear the manual entries for ${song.title}?`)) return;
