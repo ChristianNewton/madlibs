@@ -47,7 +47,9 @@ Add `?room=name` to every link (for example `/?room=kids` and `/operator?room=ki
 ## Deploying on Vercel
 
 1. In Vercel, **Add New → Project** and import this GitHub repo. No build settings are needed. `vercel.json` serves the `public` folder, and `api/state.js` runs as a function.
-2. In the project, open **Storage**, add **Upstash for Redis** (the free tier is plenty), and connect it. It adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables. Redeploy.
+2. In the project, open **Storage** and connect an **Upstash for Redis** database. An existing one used by another project works fine. This app only uses keys that start with `madlibs:`, and they expire after 2 days. Connecting it adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables. You can also copy those two values (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) from the other project's environment variables. Redeploy.
+
+   Each open page polls about once a second, at one Redis command per poll. That's roughly 10,000 commands an hour with all three pages open, so close the pages when the service is done.
 3. Optional: add an environment variable `LEADER_PIN`. Each page then asks for the PIN once before it can send anything.
 
 Without Redis, the worship leader page shows a warning, and answers may not reach the singing computer.

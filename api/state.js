@@ -26,12 +26,6 @@ async function redis(cmd) {
   return (await r.json()).result;
 }
 
-async function load(key) {
-  if (!URL_) return memory[key] || null;
-  const raw = await redis(["GET", key]);
-  return raw ? JSON.parse(raw) : null;
-}
-
 async function save(key, value) {
   if (!URL_) { memory[key] = value; return; }
   await redis(["SET", key, JSON.stringify(value), "EX", TTL]);
@@ -44,7 +38,10 @@ module.exports = async (req, res) => {
   const lKey = `madlibs:${room}:live`;
   try {
     if (req.method === "GET") {
-      const [a, l] = await Promise.all([load(aKey), load(lKey)]);
+      // One MGET instead of two GETs: the pages poll about once a second.
+      const [a, l] = URL_
+        ? (await redis(["MGET", aKey, lKey])).map((raw) => (raw ? JSON.parse(raw) : null))
+        : [memory[aKey] || null, memory[lKey] || null];
       return res.status(200).json({
         answers: (a && a.answers) || {},
         answersV: (a && a.v) || 0,
