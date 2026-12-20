@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mad Libs Slide</title>
+<link rel="stylesheet" href="/slide.css">
+<!--
+  One lyric slide, for a Website object on a ProPresenter slide.
+  /slide?song=frosty&n=1        first lyric line of Frosty, transparent background
+  /slide?song=frosty&n=1&bg=1   same, on the mad libs background image
+  The answers update by themselves, so the slide is filled in as soon as the
+  worship leaders type. The operator page lists every link (ProPresenter slides).
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  #frame { position: fixed; inset: 0; }
+  #frame .stage { position: absolute; top: 0; left: 0; }
+  body:not(.bg) .stage { background: none; }
+  #oops { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font: 28px system-ui, sans-serif; color: #fff; background: rgba(120, 0, 0, 0.8); text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<div id="frame"><div class="stage" id="stage"><div class="slide" id="slide"></div></div></div>
+<div id="oops"></div>
+<script src="/songs.js"></script>
+<script src="/sync.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const songId = params.get("song") || "";
+  const n = Number(params.get("n")) || 0; // lyric line, counting from 1
+  if (params.get("bg") === "1") document.body.classList.add("bg");
+
+  const stage = document.getElementById("stage");
+  const el = document.getElementById("slide");
+  const fit = () => fitStage(stage);
+  addEventListener("resize", fit); fit();
+
+  let last = "";
+  function draw() {
+    const song = SONGS.find((s) => s.id === songId);
+    if (!song || n < 1 || n > song.lyrics.length) {
+      // Only shows while setting up the slide in ProPresenter, so a wrong link is obvious.
+      const oops = document.getElementById("oops");
+      oops.style.display = "flex";
+      oops.textContent = song ? `${song.title} has ${song.lyrics.length} lyric lines, not ${n}.` : `No song called "${songId}". Copy the link from the operator page.`;
+      return;
+    }
+    const answers = Sync.answersFor(song.id);
+    const key = JSON.stringify([song.lyrics[n - 1], answers]);
+    if (key === last) return;
+    last = key;
+    renderSlide(el, song, { kind: "lyric", text: song.lyrics[n - 1] }, answers);
+  }
+
+  // Redraw once the Bodoni font has loaded, so it isn't sized for a fallback font.
+  if (document.fonts) document.fonts.ready.then(() => { last = ""; draw(); });
+
+  Sync.onRemote(draw);
+  // Never reload by itself while it might be on screen; ProPresenter loads it fresh each time.
+  Sync.busy = () => true;
+  Sync.start(1500);
+  draw();
+</script>
+</body>
+</html>

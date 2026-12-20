@@ -74,6 +74,16 @@
   .ed-msgs .err { background: #3a1616; color: #ffb4b4; }
   .ed-msgs .warn { background: #3a2a06; color: #ffd28a; }
   .ed-preview .line { cursor: default; }
+
+  /* ProPresenter Website slide links */
+  .prop { margin-top: 22px; background: var(--panel); border-radius: 12px; padding: 10px 14px; }
+  .prop summary { cursor: pointer; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .prop p { font-size: 13px; color: var(--muted); margin: 10px 0; }
+  .prop label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .prop-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .prop-row .n { color: var(--muted); font-size: 12px; }
+  .prop-row .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prop-row .url { display: block; font: 11px ui-monospace, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -122,6 +132,13 @@
       <button class="danger" id="resetSong">Reset this song</button>
       <button class="small" id="clearManual">Clear manual entries only</button>
     </div>
+
+    <details class="prop" id="prop">
+      <summary>ProPresenter Website slides</summary>
+      <p>To run the lyrics from ProPresenter instead of this computer: after the song's prompt slides, make one slide per lyric line, add a <b>Website</b> object filling the slide, and paste that line's link. Each slide fills in by itself as the worship leaders type.</p>
+      <label><input type="checkbox" id="propBg"> Include the mad libs background (leave off to see ProPresenter's background through it)</label>
+      <div id="propLinks"></div>
+    </details>
   </section>
 </div>
 
@@ -363,6 +380,40 @@
     buildTable(); draw();
   };
 
+  // ---------- ProPresenter Website slide links ----------
+  let propSong = null;
+  function drawPropLinks() {
+    const song = songById(Sync.local.song);
+    const bg = $("propBg").checked;
+    const key = song.id + bg + JSON.stringify(song.lyrics);
+    if (key === propSong) return;
+    propSong = key;
+    const box = $("propLinks");
+    box.innerHTML = "";
+    const room = Sync.room === "main" ? "" : `&room=${encodeURIComponent(Sync.room)}`;
+    song.lyrics.forEach((lyric, i) => {
+      const url = `${location.origin}/slide?song=${song.id}&n=${i + 1}${bg ? "&bg=1" : ""}${room}`;
+      const row = document.createElement("div"); row.className = "prop-row";
+      const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
+      const mid = document.createElement("div");
+      const txt = document.createElement("span"); txt.className = "txt"; txt.style.display = "block";
+      txt.textContent = lyric.replace(/\{(\d+)\}/g, (_, k) => `[${Number(k) + 1}]`).replace(/\n/g, " / ");
+      const u = document.createElement("span"); u.className = "url"; u.textContent = url;
+      mid.append(txt, u);
+      const copy = document.createElement("button"); copy.className = "small"; copy.textContent = "Copy";
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(url); }
+        catch { const t = document.createElement("textarea"); t.value = url; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+        copy.textContent = "Copied ✓";
+        setTimeout(() => (copy.textContent = "Copy"), 1500);
+      };
+      row.append(n, mid, copy);
+      box.appendChild(row);
+    });
+  }
+  $("propBg").onchange = drawPropLinks;
+  Sync.onLocal(drawPropLinks);
+
   // ---------- song editor ----------
   // Works on a copy of the songs; nothing changes until "Save for everyone".
   // In the editor, blanks are written [1], [2] (prompt numbers) and a line break is " / ".
@@ -525,6 +576,7 @@
   Sync.busy = () => !$("editor").hidden || (document.activeElement && document.activeElement.tagName === "INPUT");
   Sync.start(1000);
   draw();
+  drawPropLinks();
 </script>
 </body>
 </html>

@@ -4,13 +4,14 @@ The singing part of the Christmas Campus pre-service mad libs: Deck the Halls, F
 
 ProPresenter still runs the prompt slides as normal. This app takes over once it's time to sing.
 
-## The three pages
+## The pages
 
 | Page | Who | What it does |
 | --- | --- | --- |
 | `/` | Worship leader (phone) | Type the crowd's answers as ProPresenter shows each prompt. Below, see the full lyrics with answers filled in. The line on screen is highlighted. |
 | `/operator` | Singing computer | Control screen: Back / Blank / Next, previews of the current and next slide, and the answers table with **Manual entry**. |
 | `/screen` | Singing computer | The clean output to send to the main screen (full screen or over NDI). |
+| `/slide?song=frosty&n=1` | ProPresenter | One lyric line with live answers, for a Website object on a ProPresenter slide. Optional: run the lyrics from ProPresenter instead of the singing computer. |
 
 ## Running it on the day
 
@@ -40,6 +41,17 @@ Things to avoid:
 - **Keep the mouse off the output display.** Moving the mouse over the output briefly shows a keyboard hint. Advance from the operator window or a clicker.
 
 If the second display is a real monitor near the switcher, you can skip NDI and send its HDMI straight in.
+
+## Running the lyrics from ProPresenter instead (optional, being tried out)
+
+Each lyric line has its own page that fills in by itself, so ProPresenter can show the lyrics with no singing computer or NDI. Everything above still works; this is just another way.
+
+1. On `/operator`, pick the song and open **ProPresenter Website slides** at the bottom of the right-hand column. It lists every lyric line with a **Copy** button.
+2. In ProPresenter, after the song's prompt slides, make one slide per lyric line. On each, add a **Website** object that fills the slide and paste that line's link.
+3. Leave **Include the mad libs background** off to see ProPresenter's own background through the text, or tick it to get the mad libs background in the page.
+4. The ProPresenter operator just keeps pressing next. Each slide shows the worship leaders' answers as they come in.
+
+Before relying on it, test it on the real setup: check how quickly the slide appears when triggered, that it reaches the switcher, and that the Bodoni font shows (it's built into macOS). Manual entry on the singing computer doesn't reach these slides, so keep plain lyric slides or the singing computer as a backup in case the internet drops. If a song's lyrics are edited, recopy its links, since the line numbers may move. A wrong link shows a red message on the slide, so it's obvious while setting up.
 
 ## Make it a Mac app
 
