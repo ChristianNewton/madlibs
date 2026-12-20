@@ -112,6 +112,28 @@
     });
   }
 
+  // ---------- new deploy check ----------
+  // If the songs change on the server (a new deploy), reload so every phone and
+  // the operator ask the same prompts. A page can set Sync.busy to hold the
+  // reload while someone is typing or a lyric is on screen.
+  const loadedSongs = JSON.stringify(window.SONGS || []);
+  let updateReady = false;
+  async function checkUpdate() {
+    if (!updateReady) {
+      try {
+        const res = await fetch("/songs.js", { cache: "no-store" });
+        if (!res.ok) return;
+        const w = {};
+        new Function("window", await res.text())(w);
+        if (Array.isArray(w.SONGS) && JSON.stringify(w.SONGS) !== loadedSongs) updateReady = true;
+      } catch { return; }
+    }
+    if (updateReady && !(window.Sync.busy && window.Sync.busy())) location.reload();
+  }
+  setInterval(checkUpdate, 20000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+  setTimeout(checkUpdate, 3000);
+
   window.Sync = {
     room, q, remote, post, go, step, bindKeys, answersFor,
     get local() { return local; },

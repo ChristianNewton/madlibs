@@ -307,6 +307,8 @@
   Sync.onLocal(draw);
   Sync.onRemote(draw);
   Sync.bindKeys();
+  // Hold an update reload while a manual entry is being typed.
+  Sync.busy = () => document.activeElement && document.activeElement.tagName === "INPUT";
   Sync.start(1000);
   draw();
 </script>

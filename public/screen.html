@@ -63,6 +63,8 @@
   Sync.onLocal(draw);
   Sync.onRemote(draw);
   Sync.bindKeys();
+  // Only reload for an update between songs (blank or the first slide), never mid-lyric.
+  Sync.busy = () => !(Sync.local.blank || Sync.local.index === 0);
   Sync.start(1000);
   draw();
 </script>

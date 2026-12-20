@@ -228,6 +228,8 @@
     drawLines();
   });
 
+  // Hold an update reload until what's typed here has been sent.
+  Sync.busy = () => sending || Object.keys(dirty).length > 0 || Object.values(touched).some((t) => Date.now() - t < 5000);
   drawAll();
   Sync.start(1500);
   checkIn();
