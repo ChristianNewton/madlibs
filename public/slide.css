@@ -46,3 +46,5 @@
   text-underline-offset: 0.12em;
 }
 .slide-text .fill.empty { white-space: pre; }
+/* Operator previews only: the prompt in place of an unfilled blank. */
+.slide-text .fill.hint { white-space: normal; color: #f2c04e; text-decoration: none; }

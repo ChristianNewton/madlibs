@@ -191,7 +191,7 @@
       const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
       const t = document.createElement("span"); t.className = "lyric-text";
       if (slide.kind === "blank") t.textContent = i === 0 ? "Blank – start" : "Blank – end";
-      else fillLyric(t, slide.text, answers, 6);
+      else fillLyric(t, slide.text, answers, 6, song.prompts);
       row.append(n, t);
       row.onclick = () => Sync.go(song.id, i);
       box.appendChild(row);
@@ -203,9 +203,9 @@
     const song = songById(l.song);
     const slides = buildSlides(song);
     const answers = Sync.answersFor(song.id);
-    renderSlide($("now"), song, l.blank ? null : slides[l.index], answers);
+    renderSlide($("now"), song, l.blank ? null : slides[l.index], answers, true);
     const nextIdx = l.blank ? l.index : Math.min(slides.length - 1, l.index + 1);
-    renderSlide($("next"), song, nextIdx === l.index && !l.blank ? null : slides[nextIdx], answers);
+    renderSlide($("next"), song, nextIdx === l.index && !l.blank ? null : slides[nextIdx], answers, true);
     fitAll();
     $("liveTag").textContent = l.blank ? "· BLANK" : `· ${l.index + 1} of ${slides.length}`;
     $("bBlank").classList.toggle("on", !!l.blank);

@@ -103,8 +103,9 @@ window.lyricParts = function (text) {
 };
 
 // Fill an element with a lyric, answers wrapped in <span class="fill">.
-// answers is the list of answers for this song.
-window.fillLyric = function (el, text, answers, blankWidth) {
+// answers is the list of answers for this song. If prompts is given (operator
+// view only), an empty blank shows its prompt instead: "[1. PET'S NAME]".
+window.fillLyric = function (el, text, answers, blankWidth, prompts) {
   el.textContent = "";
   let missing = 0;
   window.lyricParts(text).forEach((p) => {
@@ -116,8 +117,9 @@ window.fillLyric = function (el, text, answers, blankWidth) {
     } else {
       const a = String((answers && answers[p.a]) || "").trim();
       const s = document.createElement("span");
-      s.className = a ? "fill" : "fill empty";
-      s.textContent = a || " ".repeat(blankWidth || 10);
+      const hint = !a && prompts && prompts[p.a] ? `[${p.a + 1}. ${prompts[p.a]}]` : "";
+      s.className = a ? "fill" : hint ? "fill empty hint" : "fill empty";
+      s.textContent = a || hint || " ".repeat(blankWidth || 10);
       if (!a) missing++;
       el.appendChild(s);
     }
@@ -126,13 +128,14 @@ window.fillLyric = function (el, text, answers, blankWidth) {
 };
 
 // Draw one slide on a 1920x1080 .stage layer.
-window.renderSlide = function (el, song, slide, answers) {
+// hints: show "[1. PROMPT]" in empty blanks (operator previews only).
+window.renderSlide = function (el, song, slide, answers, hints) {
   el.textContent = "";
   el.className = "slide " + (slide ? slide.kind : "blank");
   if (!song || !slide || slide.kind === "blank") return;
   const text = document.createElement("div");
   text.className = "slide-text";
-  window.fillLyric(text, slide.text, answers);
+  window.fillLyric(text, slide.text, answers, null, hints ? song.prompts : null);
   el.appendChild(text);
   // 80px like ProPresenter; shrink only if a long answer won't fit.
   let size = 80;
