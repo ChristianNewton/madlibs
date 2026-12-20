@@ -75,21 +75,6 @@
   .ed-msgs .warn { background: #3a2a06; color: #ffd28a; }
   .ed-preview .line { cursor: default; }
 
-  /* Follow ProPresenter */
-  .follow { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
-  .follow.on { border-color: var(--live); }
-  .follow.on.bad { border-color: var(--danger); }
-  .f-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .f-row label { font-weight: 600; display: flex; gap: 6px; align-items: center; cursor: pointer; }
-  .f-row input[type=text] { flex: 1; min-width: 200px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: #0a0c26; color: var(--text); }
-  .f-stat { font-size: 13px; color: var(--muted); margin-top: 6px; }
-  .follow.on .f-stat { color: #9be8c0; }
-  .follow.on.bad .f-stat { color: #ffb4b4; }
-  .follow details { margin-top: 8px; font-size: 13px; color: var(--muted); }
-  .follow summary { cursor: pointer; }
-  .follow details ul { margin: 6px 0; padding-left: 18px; }
-  .follow details input[type=number] { width: 60px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: #0a0c26; color: var(--text); }
-
   /* ProPresenter Website slide links */
   .prop { margin-top: 22px; background: var(--panel); border-radius: 12px; padding: 10px 14px; }
   .prop summary { cursor: pointer; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
@@ -130,24 +115,6 @@
       <button class="next" id="bNext">Next ▶</button>
     </div>
     <div class="keys"><kbd>→</kbd> <kbd>Space</kbd> or clicker = next · <kbd>←</kbd> = back · <kbd>B</kbd> = blank · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> = pick song. Keys also work in the output window.</div>
-    <div class="follow" id="follow">
-      <div class="f-row">
-        <label><input type="checkbox" id="fOn"> Follow ProPresenter</label>
-        <input type="text" id="fAddr" placeholder="ProPresenter address, like 192.168.1.20:50001" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="f-stat" id="fStat">Off. Back / Next here run the slides.</div>
-      <details>
-        <summary>How to set it up</summary>
-        <ul>
-          <li>On this computer, double-click <b>propresenter-helper.command</b> (in the ccv-madlibs folder) and leave its window open. Use Chrome for this page.</li>
-          <li>In ProPresenter, turn on <b>Settings → Network → Enable Network</b> and type the IP address and port it shows above.</li>
-          <li>Make one ProPresenter presentation per song with <b>Lyrics</b> in its name, and one slide per line below (each showing this computer's NDI feed as Live Video):</li>
-        </ul>
-        <ul id="fSongs"></ul>
-        <p>When a lyrics presentation is live, this page follows its slides. Anything else in ProPresenter is ignored. Back / Next / Blank here still work any time.</p>
-        <p>If it's always one slide off, change this: <input type="number" id="fShift" min="-5" max="5" step="1" value="0"></p>
-      </details>
-    </div>
     <div class="lines" id="lines"></div>
   </section>
 
@@ -412,75 +379,6 @@
     Sync.setLocal({ manual });
     buildTable(); draw();
   };
-
-  // ---------- follow ProPresenter ----------
-  // The helper (propresenter-helper.command) runs on this computer and asks
-  // ProPresenter which slide is live. When a presentation named "<song> Lyrics"
-  // is live, its slide number picks the slide here: 1 = blank, 2 = first line ...
-  const fKey = "madlibs:follow";
-  let fCfg = { on: false, addr: "", shift: 0 };
-  try { Object.assign(fCfg, JSON.parse(localStorage.getItem(fKey) || "{}")); } catch {}
-  const fSave = () => localStorage.setItem(fKey, JSON.stringify(fCfg));
-  const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]/g, "");
-  function songForName(name) {
-    const n = norm(name);
-    if (!n.includes("lyric")) return null;
-    return SONGS.find((s) => n.includes(norm(s.title))) || SONGS.find((s) => n.includes(norm(s.id))) || null;
-  }
-  function fStatus(text, bad) {
-    $("fStat").textContent = text;
-    $("follow").classList.toggle("on", fCfg.on);
-    $("follow").classList.toggle("bad", !!bad);
-  }
-  let fLast = "", fRunning = false;
-  async function followTick() {
-    if (!fCfg.on) { fRunning = false; return; }
-    fRunning = true;
-    try {
-      const r = await fetch(`http://localhost:5577/status?prop=${encodeURIComponent(fCfg.addr)}`, { cache: "no-store" });
-      const s = await r.json();
-      if (!s.ok) { fStatus(s.error, true); fLast = ""; }
-      else {
-        const song = songForName(s.name);
-        if (!song || s.index == null) {
-          fStatus(s.name ? `ProPresenter is on "${s.name}". Waiting for a lyrics presentation.` : "Connected. Nothing is live in ProPresenter.");
-          fLast = "";
-        } else {
-          const slides = buildSlides(song);
-          const idx = Math.max(0, Math.min(slides.length - 1, s.index + (Number(fCfg.shift) || 0)));
-          const key = `${s.uuid}:${s.index}:${song.id}:${idx}`;
-          // Only move when ProPresenter moves, so Back / Next here can still override.
-          if (key !== fLast) { fLast = key; Sync.go(song.id, idx, false); }
-          const what = slides[idx].kind === "blank" ? "blank" : `line ${idx}`;
-          fStatus(`Following "${s.name}", slide ${s.index + 1} → ${song.title}, ${what}.`);
-        }
-      }
-    } catch {
-      fStatus("Can't reach the helper. Double-click propresenter-helper.command on this computer and leave its window open (and use Chrome).", true);
-      fLast = "";
-    }
-    setTimeout(followTick, 300);
-  }
-  function fDrawSongs() {
-    $("fSongs").innerHTML = "";
-    SONGS.forEach((s) => {
-      const li = document.createElement("li");
-      li.textContent = `"${s.title} Lyrics": ${s.lyrics.length + 2} slides (blank, ${s.lyrics.length} lines, blank)`;
-      $("fSongs").appendChild(li);
-    });
-  }
-  $("fOn").checked = fCfg.on;
-  $("fAddr").value = fCfg.addr;
-  $("fShift").value = fCfg.shift || 0;
-  $("fOn").onchange = () => {
-    fCfg.on = $("fOn").checked; fSave(); fLast = "";
-    if (fCfg.on && !fRunning) followTick();
-    if (!fCfg.on) fStatus("Off. Back / Next here run the slides.");
-  };
-  $("fAddr").onchange = () => { fCfg.addr = $("fAddr").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); $("fAddr").value = fCfg.addr; fSave(); fLast = ""; };
-  $("fShift").onchange = () => { fCfg.shift = Number($("fShift").value) || 0; fSave(); fLast = ""; };
-  fDrawSongs();
-  if (fCfg.on) followTick();
 
   // ---------- ProPresenter Website slide links ----------
   let propSong = null;
