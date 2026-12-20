@@ -14,7 +14,7 @@ import WebKit
 let defaults = UserDefaults.standard
 let site = URL(string: defaults.string(forKey: "site") ?? "https://madlibs.christiannewton.com")!
 let ndiName = defaults.string(forKey: "ndiName") ?? "Mad Libs Lyrics"
-let outW = 1920, outH = 1080
+let outW = 1920, outH = 1080, outFPS = 60
 let appOrigin = "madlibs://app"
 
 // MARK: - Pages: live site first, saved copy when offline
@@ -112,7 +112,7 @@ final class SiteProxy: NSObject, WKURLSchemeHandler {
   }
 }
 
-// MARK: - NDI sender: repeats the newest frame at 30 fps
+// MARK: - NDI sender: repeats the newest frame at a steady 60 fps
 
 final class Sender {
   private let lock = NSLock()
@@ -130,7 +130,7 @@ final class Sender {
     while true {
       lock.lock(); let d = frame; lock.unlock()
       guard let d else { Thread.sleep(forTimeInterval: 0.05); continue }
-      d.withUnsafeBytes { p in ndi_send_bgra(p.bindMemory(to: UInt8.self).baseAddress, Int32(outW), Int32(outH), Int32(outW * 4)) }
+      d.withUnsafeBytes { p in ndi_send_bgra(p.bindMemory(to: UInt8.self).baseAddress, Int32(outW), Int32(outH), Int32(outW * 4), Int32(outFPS)) }
     }
   }
 }
@@ -154,7 +154,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
   var preview = NSImageView()
   var status = NSTextField(labelWithString: "Starting…")
   var sender: Sender!
-  var snapping = false, frames = 0
+  var snapping = false, frames = 0, lastFrames = 0, lastSize = ""
   var popups: [NSWindow] = []
   let proxy = SiteProxy()
   let room = defaults.string(forKey: "room").map { "?room=" + $0 } ?? ""
@@ -187,7 +187,13 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     oc.userContentController.addUserScript(WKUserScript(
       source: "addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#hint{display:none!important} body{cursor:none}'; document.head.appendChild(s); });",
       injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    outputView = WKWebView(frame: NSRect(x: 0, y: 0, width: outW, height: outH), configuration: oc)
+    // Size the page so it draws exactly 1920x1080 pixels on this Mac's screen (2x on Retina),
+    // with the page itself still laid out at 1920x1080. Then no frame needs scaling.
+    let scale = outputWindow.backingScaleFactor
+    let size = NSSize(width: CGFloat(outW) / scale, height: CGFloat(outH) / scale)
+    outputWindow.setContentSize(size)
+    outputView = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: oc)
+    outputView.pageZoom = 1 / scale
     setPrivate(outputView, "_windowOcclusionDetectionEnabled", false)
     outputWindow.contentView = outputView
     outputWindow.orderFront(nil)
@@ -236,7 +242,8 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     main.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
 
-    Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in self?.capture() }
+    let tick = Timer(timeInterval: 1.0 / Double(outFPS), repeats: true) { [weak self] _ in self?.capture() }
+    RunLoop.main.add(tick, forMode: .common)
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.drawStatus() }
     drawStatus()
   }
@@ -246,26 +253,31 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     guard sender.error == nil, !snapping, !outputView.isLoading || frames > 0 else { return }
     snapping = true
     let cfg = WKSnapshotConfiguration()
-    cfg.rect = NSRect(x: 0, y: 0, width: outW, height: outH)
-    cfg.snapshotWidth = NSNumber(value: outW)
+    cfg.rect = outputView.bounds
+    cfg.snapshotWidth = NSNumber(value: Double(outputView.bounds.width))
     cfg.afterScreenUpdates = false
     outputView.takeSnapshot(with: cfg) { [weak self] img, _ in
       guard let self else { return }
       guard let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { self.snapping = false; return }
       self.frames += 1
+      let showPreview = self.frames % 4 == 0
+      self.lastSize = "\(cg.width)x\(cg.height)"
       DispatchQueue.global(qos: .userInteractive).async {
         var data = Data(count: outW * outH * 4)
         data.withUnsafeMutableBytes { p in
           let ctx = CGContext(data: p.baseAddress, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: outW * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!,
                               bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-          ctx.interpolationQuality = .high
+          ctx.interpolationQuality = cg.width == outW ? .none : .high
           ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
         }
         self.sender.put(data)
         // The preview is drawn from the very pixels handed to NDI.
-        let sent = Self.image(from: data)
-        DispatchQueue.main.async { self.preview.image = sent; self.snapping = false }
+        let sent = showPreview ? Self.image(from: data) : nil
+        DispatchQueue.main.async {
+          if let sent { self.preview.image = sent }
+          self.snapping = false
+        }
       }
     }
   }
@@ -282,10 +294,16 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
 
   func drawStatus() {
     if let e = sender.error { status.stringValue = e; status.textColor = .systemRed; return }
+    let rate = frames - lastFrames; lastFrames = frames
+    if ProcessInfo.processInfo.environment["MADLIBS_DEBUG"] != nil {
+      outputView.evaluateJavaScript("JSON.stringify([innerWidth, innerHeight, Sync.local, document.body.innerText.slice(0, 80)])") { r, _ in
+        print("capture \(rate)/s, frame \(self.lastSize), page \(r ?? "?")"); fflush(stdout)
+      }
+    }
     let n = ndi_connections()
     let who = n == 0 ? "Nothing is receiving it yet." : n == 1 ? "1 receiver connected." : "\(n) receivers connected."
     status.textColor = n > 0 ? .systemGreen : .secondaryLabelColor
-    status.stringValue = "Sending \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" at \(outW)×\(outH), 30 fps. \(who)\nIn ProPresenter, add it as a Live Video input."
+    status.stringValue = "Sending \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" at \(outW)×\(outH), \(outFPS) fps (page updating \(rate)×/s). \(who)\nIn ProPresenter, add it as a Live Video input."
   }
 
   // Closing the main window quits (the hidden output window doesn't count).

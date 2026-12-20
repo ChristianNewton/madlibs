@@ -39,7 +39,7 @@ ProPresenter still runs the prompt slides as normal. This app takes over once it
    ```
    That makes `mac/build/Mad Libs NDI.app`. Drag it to Applications. To open it the first time, right-click it and choose **Open**, since it isn't signed by Apple. Allow it to find devices on the local network when asked.
 3. Open it. The window is the normal operator page. Run the songs exactly as before (buttons, arrow keys or a clicker while the window is in front).
-4. The feed is called **Mad Libs Lyrics** (1920×1080, 30 fps). Add it to ProPresenter as a **Live Video** input, as in step 5 below. The bar along the bottom of the app shows a small preview of what's going out and how many receivers are connected.
+4. The feed is called **Mad Libs Lyrics** (1920×1080, 60 fps). Add it to ProPresenter as a **Live Video** input, as in step 5 below. The bar along the bottom of the app shows a small preview of what's going out and how many receivers are connected.
 
 Good to know:
 
