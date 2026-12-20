@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d2b">
+<title>Mad Libs · ProPresenter</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/slide.css">
+<link rel="stylesheet" href="/ui.css">
+<!--
+  Operator page for when ProPresenter runs the lyrics with Website slides
+  (/slide?song=…&n=…). Nothing here moves slides: it's for checking every
+  answer is in, fixing any on the spot, and seeing each lyric slide exactly as
+  it will look. Answers typed here go to the server, so the Website slides and
+  the worship leaders' phones get them too.
+-->
+<style>
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; padding: 16px; max-width: 1500px; margin: 0 auto; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+
+  .ready { border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-weight: 600; }
+  .ready small { display: block; font-weight: 400; margin-top: 2px; }
+  .ready.ok { background: #0f2d22; color: #9be8c0; border: 1px solid #1d5a41; }
+  .ready.wait { background: #3a2a06; color: #ffd28a; border: 1px solid #6b4c10; }
+  .ready.bad { background: #3a1616; color: #ffb4b4; border: 1px solid #6b2525; }
+
+  .phones { display: grid; gap: 6px; margin-bottom: 16px; }
+  .phone { display: flex; align-items: center; gap: 10px; background: var(--panel); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+  .phone .who { font-weight: 600; }
+  .phone .what { color: var(--muted); margin-left: auto; text-align: right; font-size: 13px; }
+  .phone.lost { opacity: 0.75; }
+  .phone.lost .what { color: var(--danger); }
+  .phones .none { color: var(--muted); font-size: 14px; background: var(--panel); border-radius: 10px; padding: 10px 12px; }
+
+  .slide-label { font: 600 11px ui-monospace, monospace; letter-spacing: .04em; color: var(--muted); }
+  .prompt { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .prompt.missing { border-color: #6b4c10; }
+  .prompt .q { font-size: 15px; margin: 2px 0 8px; }
+  .prompt .row { display: flex; gap: 8px; align-items: center; }
+  .prompt input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #0a0c26; color: var(--accent); font: 600 17px system-ui, -apple-system, sans-serif; }
+  .prompt input:placeholder-shown { color: var(--text); }
+  .prompt .st { font-size: 12px; color: var(--muted); min-width: 92px; text-align: right; }
+  .prompt .st.bad { color: var(--danger); }
+  .prompt .st.ok { color: var(--live); }
+
+  #slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .sing { min-width: 0; }
+  .sing .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .sing .flag { font-size: 12px; color: #ffd28a; }
+  .sing .flag.ok { color: var(--live); }
+  .sing .preview-box { border-color: var(--line); }
+  .sing.missing .preview-box { border-color: #6b4c10; }
+  .note { font-size: 13px; color: var(--muted); margin: 6px 0 14px; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 18px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>🎄 Mad Libs · ProPresenter</h1>
+    <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span></span>
+    <a class="link" id="toOperator" href="/operator">Singing computer view</a>
+  </div>
+  <div class="songs" id="songs"></div>
+</header>
+
+<div class="wrap">
+  <section>
+    <div class="ready" id="ready"></div>
+    <h2>Worship leader phones</h2>
+    <div class="phones" id="phones"></div>
+    <h2>Prompts and answers</h2>
+    <p class="note">The labels match the ProPresenter slides. Type here to fill in or fix an answer: it goes straight to the Website slides and the phones.</p>
+    <div id="prompts"></div>
+    <div class="tools">
+      <button class="danger" id="resetSong">Reset this song</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Lyric slides, as they'll look</h2>
+    <p class="note">Each one is a Website slide in ProPresenter. Gold text is a blank that's still waiting for an answer (the audience sees an empty line).</p>
+    <div id="slides"></div>
+  </section>
+</div>
+
+<script src="/songs.js"></script>
+<script src="/sync.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const songKey = `madlibs:prop-song:${Sync.room}`;
+  let songId = localStorage.getItem(songKey) || SONGS[0].id;
+  const song = () => SONGS.find((s) => s.id === songId) || SONGS[0];
+  // Only what the server has: that's what the Website slides show.
+  const serverAnswers = (id) => (Sync.remote.answers[id] || []).map((a) => String(a || ""));
+  const lyricLabel = (l) => l.replace(/\{\d+\}/g, "___").replace(/\n/g, " / ").toUpperCase();
+
+  // ---------- song tabs ----------
+  function drawSongs() {
+    $("songs").innerHTML = "";
+    SONGS.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.textContent = `${i + 1}  ${s.title}`;
+      b.className = s.id === songId ? "on" : "";
+      b.onclick = () => { songId = s.id; localStorage.setItem(songKey, songId); build(); };
+      $("songs").appendChild(b);
+    });
+  }
+
+  // ---------- answers (saved to the server) ----------
+  const dirty = {};          // "song:i" -> value typed here, not saved yet
+  const status = {};         // "song:i" -> "saving" | "saved" | "failed"
+  let timer = null, sending = false;
+  function queue(ms = 350) { clearTimeout(timer); timer = setTimeout(send, ms); }
+  async function send() {
+    if (sending || !Object.keys(dirty).length) return;
+    sending = true;
+    const batch = Object.assign({}, dirty);
+    for (const k in batch) { delete dirty[k]; status[k] = "saving"; }
+    drawStatuses();
+    const ok = await Sync.post({ set: batch }, true);
+    for (const k in batch) {
+      if (ok) {
+        status[k] = "saved";
+        const [s, i] = k.split(":");
+        (Sync.remote.answers[s] ||= [])[Number(i)] = batch[k];
+      } else {
+        status[k] = "failed";
+        if (!(k in dirty)) dirty[k] = batch[k]; // keep it and try again
+      }
+    }
+    sending = false;
+    drawStatuses(); drawSlides(); drawReady();
+    if (Object.keys(dirty).length) queue(ok ? 0 : 3000);
+  }
+
+  function buildPrompts() {
+    const s = song();
+    const box = $("prompts");
+    box.innerHTML = "";
+    s.prompts.forEach((p, i) => {
+      const k = `${s.id}:${i}`;
+      const card = document.createElement("div");
+      card.className = "prompt"; card.dataset.k = k;
+      const label = document.createElement("div");
+      label.className = "slide-label";
+      label.textContent = `PROMPT ${i + 1}/${s.prompts.length}`;
+      const q = document.createElement("div"); q.className = "q"; q.textContent = p;
+      const row = document.createElement("div"); row.className = "row";
+      const input = document.createElement("input");
+      input.placeholder = "Waiting for the worship leader…";
+      input.dataset.k = k; input.maxLength = 200; input.autocomplete = "off"; input.spellcheck = false;
+      input.addEventListener("input", () => { dirty[k] = input.value; status[k] = "saving"; drawStatuses(); queue(); });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const next = box.querySelector(`input[data-k="${s.id}:${i + 1}"]`);
+          next ? next.focus() : input.blur();
+        }
+      });
+      const st = document.createElement("span"); st.className = "st"; st.dataset.k = k;
+      row.append(input, st);
+      card.append(label, q, row);
+      box.appendChild(card);
+    });
+    fillPrompts();
+  }
+  // Show the server's answers, except in a box being typed in or not saved yet.
+  function fillPrompts() {
+    const s = song();
+    const ans = serverAnswers(s.id);
+    document.querySelectorAll("#prompts input").forEach((inp) => {
+      const k = inp.dataset.k, i = Number(k.split(":")[1]);
+      if (document.activeElement !== inp && !(k in dirty)) inp.value = ans[i] || "";
+      inp.closest(".prompt").classList.toggle("missing", !(inp.value || "").trim());
+    });
+    drawStatuses();
+  }
+  function drawStatuses() {
+    document.querySelectorAll("#prompts .st").forEach((st) => {
+      const v = status[st.dataset.k];
+      st.className = "st" + (v === "failed" ? " bad" : v === "saved" ? " ok" : "");
+      st.textContent = v === "saving" ? "Saving…" : v === "saved" ? "Saved ✓" : v === "failed" ? "Not saved, retrying" : "";
+    });
+  }
+
+  // ---------- lyric slide previews ----------
+  let stages = [];
+  function buildSlides() {
+    const s = song();
+    const box = $("slides");
+    box.innerHTML = ""; stages = [];
+    s.lyrics.forEach((l, i) => {
+      const wrap = document.createElement("div"); wrap.className = "sing";
+      const head = document.createElement("div"); head.className = "head";
+      const label = document.createElement("span"); label.className = "slide-label";
+      label.textContent = `SING ${i + 1}/${s.lyrics.length}`;
+      const flag = document.createElement("span"); flag.className = "flag";
+      head.append(label, flag);
+      const pbox = document.createElement("div"); pbox.className = "preview-box";
+      const stage = document.createElement("div"); stage.className = "stage";
+      const slide = document.createElement("div"); slide.className = "slide";
+      stage.appendChild(slide); pbox.appendChild(stage);
+      wrap.append(head, pbox);
+      box.appendChild(wrap);
+      stages.push({ wrap, flag, stage, slide, lyric: l });
+    });
+    drawSlides();
+    fitAll();
+  }
+  let lastSlides = "";
+  function drawSlides() {
+    const s = song();
+    const ans = serverAnswers(s.id);
+    const key = JSON.stringify([s.id, ans]);
+    if (key === lastSlides) return;
+    lastSlides = key;
+    stages.forEach((st) => {
+      renderSlide(st.slide, s, { kind: "lyric", text: st.lyric }, ans);
+      // Same as renderSlide, but with the prompt in gold where an answer is missing.
+      const text = st.slide.querySelector(".slide-text");
+      const missing = fillLyric(text, st.lyric, ans, null, s.prompts);
+      st.wrap.classList.toggle("missing", missing > 0);
+      st.flag.className = "flag" + (missing ? "" : " ok");
+      st.flag.textContent = missing ? `Waiting for ${missing} answer${missing > 1 ? "s" : ""}` : "Ready ✓";
+    });
+  }
+  const fitAll = () => stages.forEach((st) => fitStage(st.stage));
+  addEventListener("resize", fitAll);
+  new ResizeObserver(fitAll).observe($("slides"));
+
+  // ---------- readiness, connection, phones ----------
+  function drawReady() {
+    const s = song(), r = Sync.remote;
+    const ans = serverAnswers(s.id);
+    const waiting = s.prompts.map((p, i) => [i, p]).filter(([i]) => !(ans[i] || "").trim());
+    const box = $("ready");
+    $("dot").className = "dot " + (r.online ? "ok" : "bad");
+    $("conn").textContent = r.online ? "Online" : "Offline";
+    if (!r.online) {
+      box.className = "ready bad";
+      box.innerHTML = "No internet on this computer.<small>The Website slides in ProPresenter need internet too. If ProPresenter is offline, switch to plain lyric slides.</small>";
+      return;
+    }
+    if (!waiting.length) {
+      box.className = "ready ok";
+      box.textContent = `${s.title}: all ${s.prompts.length} answers are in. Ready to sing.`;
+      return;
+    }
+    box.className = "ready wait";
+    box.textContent = `${s.title}: ${s.prompts.length - waiting.length} of ${s.prompts.length} answers in.`;
+    const sm = document.createElement("small");
+    sm.textContent = "Waiting for " + waiting.map(([i, p]) => `${i + 1}. ${p}`).join(" · ");
+    box.appendChild(sm);
+  }
+  function agoText(sec) {
+    if (sec < 5) return "just now";
+    if (sec < 60) return `${sec}s ago`;
+    return `${Math.floor(sec / 60)} min ago`;
+  }
+  function drawPhones(r) {
+    const box = $("phones");
+    box.innerHTML = "";
+    const note = (t) => { const d = document.createElement("div"); d.className = "none"; d.textContent = t; box.appendChild(d); };
+    if (!r.online) return note("Can't check the phones: this computer is offline.");
+    const phones = r.phones || [];
+    if (!phones.length) return note(`No phones connected. Open ${location.origin}/${Sync.q} on the worship leader's phone.`);
+    phones.forEach((p, n) => {
+      const lost = p.ago > 15;
+      const row = document.createElement("div"); row.className = "phone" + (lost ? " lost" : "");
+      const dot = document.createElement("span"); dot.className = "dot " + (lost ? "bad" : "ok");
+      const who = document.createElement("span"); who.className = "who"; who.textContent = p.name || `Phone ${n + 1}`;
+      const what = document.createElement("span"); what.className = "what";
+      const s = SONGS.find((x) => x.id === p.song);
+      what.textContent = lost ? `Lost connection · last seen ${agoText(p.ago)}` : s ? `${s.title} · ${p.filled} of ${s.prompts.length}` : "";
+      row.append(dot, who, what);
+      box.appendChild(row);
+    });
+  }
+
+  $("resetSong").onclick = async () => {
+    const s = song();
+    if (!confirm(`Reset ${s.title}?\n\nThis clears every answer for this song, on the Website slides and all the worship leaders' phones.`)) return;
+    const set = {};
+    s.prompts.forEach((_, i) => { set[`${s.id}:${i}`] = ""; delete dirty[`${s.id}:${i}`]; delete status[`${s.id}:${i}`]; });
+    if (!(await Sync.post({ set }, true))) return alert("Couldn't reach the server, so nothing was cleared. Check the internet and try again.");
+    Sync.remote.answers[s.id] = s.prompts.map(() => "");
+    fillPrompts(); drawSlides(); drawReady();
+  };
+
+  function build() {
+    drawSongs(); buildPrompts(); buildSlides(); drawReady();
+    $("resetSong").textContent = `Reset ${song().title}`;
+  }
+
+  if (document.fonts) document.fonts.ready.then(() => { lastSlides = ""; drawSlides(); });
+  $("toOperator").href = "/operator" + Sync.q;
+  Sync.onRemote(() => { fillPrompts(); drawSlides(); drawReady(); });
+  Sync.onPoll((r) => { drawPhones(r); drawReady(); });
+  // Hold an update reload while an answer is being typed or hasn't saved.
+  Sync.busy = () => Object.keys(dirty).length > 0 || sending || (document.activeElement && document.activeElement.tagName === "INPUT");
+  build();
+  Sync.start(1000);
+</script>
+</body>
+</html>

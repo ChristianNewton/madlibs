@@ -91,6 +91,7 @@
   <div class="top">
     <h1>🎄 Mad Libs · Singing</h1>
     <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span></span>
+    <a class="link" id="toProp" href="/prop">ProPresenter view</a>
     <button class="link" id="editSongs">Edit songs</button>
     <button class="link" id="openOut">Open output window ↗</button>
   </div>
@@ -187,6 +188,7 @@
   new ResizeObserver(fitAll).observe($("nowBox"));
 
   let outWin = null;
+  $("toProp").href = "/prop" + Sync.q;
   $("openOut").onclick = () => {
     outWin = window.open("/screen" + Sync.q, "madlibs-output", "width=1280,height=720");
   };

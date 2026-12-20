@@ -11,6 +11,7 @@ ProPresenter still runs the prompt slides as normal. This app takes over once it
 | `/` | Worship leader (phone) | Type the crowd's answers as ProPresenter shows each prompt. Below, see the full lyrics with answers filled in. The line on screen is highlighted. |
 | `/operator` | Singing computer | Control screen: Back / Blank / Next, previews of the current and next slide, and the answers table with **Manual entry**. |
 | `/screen` | Singing computer | The clean output to send to the main screen (full screen or over NDI). |
+| `/prop` | Anywhere | Operator view for running from ProPresenter Website slides: shows which answers are in, lets you type or fix any answer (it goes straight to the slides and phones), and previews every lyric slide. |
 | `/slide?song=frosty&n=1` | ProPresenter | One lyric line with live answers, for a Website object on a ProPresenter slide. Optional: run the lyrics from ProPresenter instead of the singing computer. |
 
 ## Running it on the day
@@ -50,6 +51,7 @@ Each lyric line has its own page that fills in by itself, so ProPresenter can sh
 2. In ProPresenter, after the song's prompt slides, make one slide per lyric line. On each, add a **Website** object that fills the slide and paste that line's link.
 3. Leave **Include the mad libs background** off to see ProPresenter's own background through the text, or tick it to get the mad libs background in the page.
 4. The ProPresenter operator just keeps pressing next. Each slide shows the worship leaders' answers as they come in.
+5. Keep **`/prop`** (the **ProPresenter view** button on the operator page) open on any computer. It shows which answers are still missing, and anything typed there goes straight to the slides. Manual entry on `/operator` only stays on that computer, so it doesn't reach Website slides.
 
 Before relying on it, test it on the real setup: check how quickly the slide appears when triggered, that it reaches the switcher, and that the Bodoni font shows (it's built into macOS). Manual entry on the singing computer doesn't reach these slides, so keep plain lyric slides or the singing computer as a backup in case the internet drops. If a song's lyrics are edited, recopy its links, since the line numbers may move. A wrong link shows a red message on the slide, so it's obvious while setting up.
 
