@@ -203,9 +203,9 @@
     const song = songById(l.song);
     const slides = buildSlides(song);
     const answers = Sync.answersFor(song.id);
-    renderSlide($("now"), song, l.blank ? null : slides[l.index], answers, true);
+    renderSlide($("now"), song, l.blank ? null : slides[l.index], answers);
     const nextIdx = l.blank ? l.index : Math.min(slides.length - 1, l.index + 1);
-    renderSlide($("next"), song, nextIdx === l.index && !l.blank ? null : slides[nextIdx], answers, true);
+    renderSlide($("next"), song, nextIdx === l.index && !l.blank ? null : slides[nextIdx], answers);
     fitAll();
     $("liveTag").textContent = l.blank ? "· BLANK" : `· ${l.index + 1} of ${slides.length}`;
     $("bBlank").classList.toggle("on", !!l.blank);
