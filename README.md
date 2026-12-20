@@ -42,6 +42,16 @@ Things to avoid:
 
 If the second display is a real monitor near the switcher, you can skip NDI and send its HDMI straight in.
 
+## Advancing from ProPresenter (Follow ProPresenter)
+
+The singing computer can follow ProPresenter, so the ProPresenter operator runs the lyrics with their normal next button. The singing computer still draws everything, so manual entry and running without internet keep working.
+
+1. **ProPresenter:** turn on **Settings → Network → Enable Network** (ProPresenter 7.9 or later) and note the IP address and port. For each song, make a presentation with the song's name and **Lyrics** in it, like "Frosty the Snowman Lyrics". Give it one slide per line on the singing computer: a blank, then each lyric line, then a blank. The operator page lists how many each song needs, under **How to set it up**. Each slide shows the singing computer's NDI feed as Live Video, with no text.
+2. **Singing computer:** double-click `propresenter-helper.command` in this folder and leave its window open. Browsers won't let the https site talk to ProPresenter's local http API directly, so the helper passes along which slide is live. It only answers on this computer and only talks to local-network addresses. The first time, macOS may ask to install the Command Line Tools (for python3), and Chrome may ask to allow access to devices on the local network. Allow both. Use Chrome for the operator page.
+3. **Operator page:** tick **Follow ProPresenter** and type ProPresenter's address, like `192.168.1.20:50001`.
+
+When a lyrics presentation is live, the operator page jumps to the matching slide, and the output follows. Anything else in ProPresenter is ignored. Back / Next / Blank on the operator page still work and win until ProPresenter moves again. If the helper or ProPresenter drops, the screen stays where it is, the box turns red, and you can carry on by hand. If it's always one slide off, change the number under **How to set it up**.
+
 ## Running the lyrics from ProPresenter instead (optional, being tried out)
 
 Each lyric line has its own page that fills in by itself, so ProPresenter can show the lyrics with no singing computer or NDI. Everything above still works; this is just another way.
