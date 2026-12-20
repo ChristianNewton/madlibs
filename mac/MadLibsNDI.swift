@@ -137,9 +137,10 @@ final class Sender {
 
 // Turns off a WebKit setting that has no public switch, if this macOS has it.
 func setPrivate(_ obj: NSObject, _ key: String, _ value: Bool) {
+  // Key-value coding finds the private "_setX:" setter when given the key "x".
   let name = String(key.dropFirst())
   let setter = "_set" + name.prefix(1).uppercased() + name.dropFirst() + ":"
-  if obj.responds(to: Selector(setter)) { obj.setValue(value, forKey: key) }
+  if obj.responds(to: Selector(setter)) { obj.setValue(value, forKey: name) }
   else { NSLog("Mad Libs NDI: no \(setter)") }
 }
 
@@ -247,7 +248,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     let cfg = WKSnapshotConfiguration()
     cfg.rect = NSRect(x: 0, y: 0, width: outW, height: outH)
     cfg.snapshotWidth = NSNumber(value: outW)
-    cfg.afterScreenUpdates = true
+    cfg.afterScreenUpdates = false
     outputView.takeSnapshot(with: cfg) { [weak self] img, _ in
       guard let self else { return }
       guard let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { self.snapping = false; return }
