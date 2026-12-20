@@ -266,7 +266,7 @@
     const note = (t) => { const d = document.createElement("div"); d.className = "none"; d.textContent = t; box.appendChild(d); };
     if (!r.online) return note("Can't check the phones: this computer is offline.");
     const phones = r.phones || [];
-    if (!phones.length) return note(`No phones connected. Open ${location.origin}/${Sync.q} on the worship leader's phone.`);
+    if (!phones.length) return note(`No phones connected. Open ${window.PUBLIC_ORIGIN || location.origin}/${Sync.q} on the worship leader's phone.`);
     phones.forEach((p, n) => {
       const lost = p.ago > 15;
       const row = document.createElement("div"); row.className = "phone" + (lost ? " lost" : "");

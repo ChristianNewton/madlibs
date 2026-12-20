@@ -333,7 +333,7 @@
     if (!phones.length) {
       const d = document.createElement("div");
       d.className = "none";
-      d.textContent = `No phones connected. Open ${location.origin}/${Sync.q} on the worship leader's phone.`;
+      d.textContent = `No phones connected. Open ${window.PUBLIC_ORIGIN || location.origin}/${Sync.q} on the worship leader's phone.`;
       box.appendChild(d);
       return;
     }
@@ -394,7 +394,7 @@
     box.innerHTML = "";
     const room = Sync.room === "main" ? "" : `&room=${encodeURIComponent(Sync.room)}`;
     song.lyrics.forEach((lyric, i) => {
-      const url = `${location.origin}/slide?song=${song.id}&n=${i + 1}${bg ? "&bg=1" : ""}${room}`;
+      const url = `${window.PUBLIC_ORIGIN || location.origin}/slide?song=${song.id}&n=${i + 1}${bg ? "&bg=1" : ""}${room}`;
       const row = document.createElement("div"); row.className = "prop-row";
       const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
       const mid = document.createElement("div");

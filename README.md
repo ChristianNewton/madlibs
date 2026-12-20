@@ -28,7 +28,30 @@ ProPresenter still runs the prompt slides as normal. This app takes over once it
 
 ## Sending the output over NDI
 
-A browser can't send NDI by itself. The setup we use is a second display plus **NDI Scan Converter** (part of the free [NDI Tools for Mac](https://ndi.video/tools/)).
+### The easy way: the Mad Libs NDI app
+
+`mac/` holds a small Mac app that is the whole singing computer in one window: the operator page, plus the output sent straight out over NDI. You don't need a second display, an output window or Scan Converter.
+
+1. Install the free [NDI Tools for Mac](https://ndi.video/tools/), which provides the NDI runtime the app uses.
+2. Build the app in Terminal (needs Xcode or the Command Line Tools: `xcode-select --install`):
+   ```bash
+   mac/build.sh
+   ```
+   That makes `mac/build/Mad Libs NDI.app`. Drag it to Applications. To open it the first time, right-click it and choose **Open**, since it isn't signed by Apple. Allow it to find devices on the local network when asked.
+3. Open it. The window is the normal operator page. Run the songs exactly as before (buttons, arrow keys or a clicker while the window is in front).
+4. The feed is called **Mad Libs Lyrics** (1920×1080, 30 fps). Add it to ProPresenter as a **Live Video** input, as in step 5 below. The bar along the bottom of the app shows a small preview of what's going out and how many receivers are connected.
+
+Good to know:
+
+- It runs even if the app is behind other windows or minimized, and keeps working if the internet drops. Answers typed into **Manual entry** go out on the feed as usual.
+- It loads the pages from the live site. With no internet when it opens, it uses the last copy it loaded (or the copy built into it).
+- **Open output window** still works too, if you also want the output on an HDMI screen.
+- To use another room: `defaults write local.ccv-madlibs.ndi room myroom`, then reopen the app (`defaults delete local.ccv-madlibs.ndi room` to go back). `ndiName` renames the feed the same way.
+- The build is for Apple silicon Macs. It builds for Intel too only if the build tools on that Mac can.
+
+### The other way: a second display and Scan Converter
+
+A browser can't send NDI by itself. This setup uses a second display plus **NDI Scan Converter** (part of the free [NDI Tools for Mac](https://ndi.video/tools/)).
 
 1. Give the singing computer a second display at 1920×1080: a real monitor, or an HDMI dummy plug if nobody needs to see it. Set the resolution in **System Settings → Displays**.
 2. Open `/operator` on the main display and click **Open output window**. Drag that window onto the second display, then double-click it to go full screen.
@@ -57,7 +80,7 @@ Before relying on it, test it on the real setup: check how quickly the slide app
 
 ## Make it a Mac app
 
-On the singing computer, open `/operator` in Safari, then choose **File → Add to Dock**. It opens in its own window with no browser toolbar. Its **Open output window** button still works.
+For NDI, use the Mad Libs NDI app above. Without NDI: on the singing computer, open `/operator` in Safari, then choose **File → Add to Dock**. It opens in its own window with no browser toolbar. Its **Open output window** button still works.
 
 ## More than one room
 
