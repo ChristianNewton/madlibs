@@ -65,6 +65,41 @@
     setTimeout(poll, pollMs);
   }
 
+  // A small box asking for a PIN, with the typing hidden (prompt() can't hide it).
+  // Resolves to what was typed, or null if cancelled.
+  function askPin(label) {
+    return new Promise((resolve) => {
+      const back = document.createElement("div");
+      back.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px";
+      const form = document.createElement("form");
+      form.style.cssText = "background:#151842;color:#f3f3fb;border:1px solid #2c3170;border-radius:14px;padding:18px;width:100%;max-width:320px;font:16px system-ui,-apple-system,sans-serif";
+      const title = document.createElement("div");
+      title.textContent = label;
+      title.style.cssText = "font-weight:600;margin-bottom:10px";
+      const input = document.createElement("input");
+      input.type = "password";
+      input.autocomplete = "off";
+      input.style.cssText = "width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #2c3170;background:#0a0c26;color:#f3f3fb;font:inherit";
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:12px";
+      const cancel = document.createElement("button");
+      cancel.type = "button"; cancel.textContent = "Cancel";
+      cancel.style.cssText = "background:none;border:1px solid #2c3170;color:#a3a7d0;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit";
+      const ok = document.createElement("button");
+      ok.type = "submit"; ok.textContent = "OK";
+      ok.style.cssText = "background:#fd9a2d;border:0;color:#1a1000;border-radius:8px;padding:8px 18px;font-weight:700;cursor:pointer;font:inherit";
+      row.append(cancel, ok);
+      form.append(title, input, row);
+      back.appendChild(form);
+      const done = (value) => { back.remove(); resolve(value); };
+      form.onsubmit = (e) => { e.preventDefault(); done(input.value); };
+      cancel.onclick = () => done(null);
+      form.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") done(null); });
+      document.body.appendChild(back);
+      input.focus();
+    });
+  }
+
   // Save edited songs (or null to go back to the originals). Asks for the edit PIN.
   let editPin = localStorage.getItem("madlibs:editpin") || "";
   async function saveSongs(songs) {
@@ -87,7 +122,7 @@
       const msg = (await r.json().catch(() => ({}))).error || `Error ${r.status}`;
       if (r.status !== 401) return msg;
       const askFor = /edit/i.test(msg) ? "Edit PIN:" : "PIN:";
-      const entered = prompt(askFor);
+      const entered = await askPin(askFor);
       if (entered == null) return "Not saved.";
       if (askFor === "Edit PIN:") { editPin = entered; localStorage.setItem("madlibs:editpin", editPin); }
       else { pin = entered; localStorage.setItem("madlibs:pin", pin); }
@@ -96,15 +131,15 @@
   }
 
   let pin = localStorage.getItem("madlibs:pin") || "";
-  async function post(body, askPin) {
+  async function post(body, canAsk) {
     try {
       const r = await fetch(api, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-leader-pin": pin },
         body: JSON.stringify(body),
       });
-      if (r.status === 401 && askPin) {
-        pin = prompt("PIN:") || "";
+      if (r.status === 401 && canAsk) {
+        pin = (await askPin("PIN:")) || "";
         localStorage.setItem("madlibs:pin", pin);
         return post(body, false);
       }
@@ -197,7 +232,7 @@
   setTimeout(checkUpdate, 3000);
 
   window.Sync = {
-    room, q, remote, post, go, step, bindKeys, answersFor, saveSongs,
+    room, q, remote, post, go, step, bindKeys, answersFor, saveSongs, askPin,
     get fileSongs() { return JSON.parse(fileSongs); },
     get local() { return local; },
     setLocal,
