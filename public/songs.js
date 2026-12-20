@@ -8,7 +8,7 @@ window.SONGS = [
     prompts: [
       "Something you'd take to the beach",
       "Something you'd find in the Amazon rainforest",
-      "Sound you'd make if you sat on a cactus",
+      "What sound does a reindeer make",
       "How you'd feel after eating 10 of Santa's cookies",
       "Word to describe a dirty sock",
       "Something you'd wear to feel fancy",
