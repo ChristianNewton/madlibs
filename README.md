@@ -32,7 +32,7 @@ A browser can't send NDI by itself. The setup we use is a second display plus **
 2. Open `/operator` on the main display and click **Open output window**. Drag that window onto the second display, then double-click it to go full screen.
 3. Allow Scan Converter in **System Settings → Privacy & Security → Screen & System Audio Recording**, then reopen it.
 4. In Scan Converter's menu bar icon, choose the **Mad Libs Output** window as the source, not Desktop (on a Mac with more than one display, Desktop can't pick one screen). Turn on **Auto Refresh** and mute audio.
-5. In ProPresenter or your switcher, add the NDI source from the singing computer.
+5. In Resolume, open the **Sources** panel, find the singing computer under **NDI**, and drag it onto a clip slot. Trigger that clip when it is time to sing.
 
 Things to avoid:
 
