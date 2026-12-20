@@ -253,7 +253,6 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
       guard let self else { return }
       guard let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { self.snapping = false; return }
       self.frames += 1
-      if self.frames % 5 == 1 { self.preview.image = img }
       DispatchQueue.global(qos: .userInteractive).async {
         var data = Data(count: outW * outH * 4)
         data.withUnsafeMutableBytes { p in
@@ -264,9 +263,21 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
           ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
         }
         self.sender.put(data)
-        DispatchQueue.main.async { self.snapping = false }
+        // The preview is drawn from the very pixels handed to NDI.
+        let sent = Self.image(from: data)
+        DispatchQueue.main.async { self.preview.image = sent; self.snapping = false }
       }
     }
+  }
+
+  static func image(from data: Data) -> NSImage? {
+    guard let provider = CGDataProvider(data: data as CFData),
+          let cg = CGImage(width: outW, height: outH, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: outW * 4,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                           bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                           provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    else { return nil }
+    return NSImage(cgImage: cg, size: NSSize(width: outW, height: outH))
   }
 
   func drawStatus() {
