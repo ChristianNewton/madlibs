@@ -9,9 +9,9 @@ rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Apple silicon always; Intel too if this Mac's tools can build it.
 built=()
 for arch in arm64 x86_64; do
-  if clang -O2 -target $arch-apple-macos12 -c ndi.c -o build/ndi-$arch.o &&
-     swiftc -O -target $arch-apple-macos12 -import-objc-header ndi.h MadLibsNDI.swift build/ndi-$arch.o \
-       -framework AppKit -framework WebKit -o build/app-$arch 2>build/err-$arch.txt; then
+  if clang -O2 -target $arch-apple-macos13 -c ndi.c -o build/ndi-$arch.o &&
+     swiftc -O -target $arch-apple-macos13 -import-objc-header ndi.h MadLibsNDI.swift build/ndi-$arch.o \
+       -framework AppKit -framework WebKit -framework ScreenCaptureKit -framework Accelerate -framework CoreMedia -o build/app-$arch 2>build/err-$arch.txt; then
     built+=(build/app-$arch)
   elif [ $arch = arm64 ]; then cat build/err-$arch.txt; exit 1
   else echo "(Skipped the Intel build: these build tools can't make one.)"; fi
@@ -41,7 +41,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Sends the lyrics over NDI to ProPresenter on your network.</string>
   <key>NSBonjourServices</key><array><string>_ndi._tcp</string></array>

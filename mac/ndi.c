@@ -50,7 +50,7 @@ const char *ndi_start(const char *name) {
   f_conns = dlsym(lib, "NDIlib_send_get_no_connections");
   if (!f_init || !f_create || !f_send) return "The NDI runtime found is too old or damaged. Reinstall NDI Tools for Mac.";
   if (!f_init()) return "NDI couldn't start on this Mac (unsupported CPU?).";
-  send_create_t c = { name, NULL, true, false };
+  send_create_t c = { name, NULL, false, false };  // the app paces the frames itself
   sender = f_create(&c);
   if (!sender) return "NDI couldn't create the sender.";
   return NULL;
