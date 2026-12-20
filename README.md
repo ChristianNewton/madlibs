@@ -52,13 +52,16 @@ Add `?room=name` to every link (for example `/?room=kids` and `/operator?room=ki
 ## Deploying on Vercel
 
 1. In Vercel, **Add New → Project** and import this GitHub repo. No build settings are needed. `vercel.json` serves the `public` folder, and `api/state.js` runs as a function.
-2. In the project, open **Storage** and connect an **Upstash for Redis** database. An existing one used by another project works fine. This app only uses keys that start with `madlibs:`, and they expire after 2 days. Connecting it adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables. You can also copy those two values (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) from the other project's environment variables. Redeploy.
+2. In the project, open **Storage** and connect an **Upstash for Redis** database. An existing one used by another project works fine. This app only uses keys that start with `madlibs:`. Answers expire after 2 days; edited songs are kept until you go back to the originals. Connecting it adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables. You can also copy those two values (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) from the other project's environment variables. Redeploy.
 
-   Each open page polls about once a second, at one Redis command per poll. That's roughly 10,000 commands an hour with all three pages open, so close the pages when the service is done.
+   Each open page polls about once a second, at two Redis commands per poll. That's roughly 20,000 commands an hour with all three pages open, so close the pages when the service is done.
 3. Optional: add an environment variable `LEADER_PIN`. Each page then asks for the PIN once before it can send anything.
+4. To edit songs from the operator page, add an environment variable `EDIT_PIN` set to a PIN only you know, then redeploy. Without it, song editing is switched off.
 
 Without Redis, the worship leader page shows a warning, and answers may not reach the singing computer.
 
 ## Editing the songs
 
-Everything is in `public/songs.js`. Each song has `prompts` (in the same order as the ProPresenter prompt slides) and `lyrics`. In a lyric, `{0}` is the answer to the first prompt, `{1}` the second, and so on. Use `\n` for a line break.
+On the singing computer, open `/operator` and press **Edit songs**. It asks for the `EDIT_PIN` the first time you save. You can change titles, prompts and lyrics, add, delete and reorder songs, and see a preview with the prompts filled in. In the lyrics, `[1]` is where the answer to prompt 1 goes, and `/` breaks the line on the slide. **Save for everyone** sends the songs to the server. The worship leaders' phones and the output window then reload with them: phones once nothing is being typed, the output window only on a blank or first slide. Answers for a song whose prompts changed are cleared, since they no longer line up. **Go back to the original songs** returns to `public/songs.js`. Remember to match the prompt slides in ProPresenter.
+
+The original songs are in `public/songs.js`. Each song has `prompts` (in the same order as the ProPresenter prompt slides) and `lyrics`. In a lyric, `{0}` is the answer to the first prompt, `{1}` the second, and so on. Use `\n` for a line break.

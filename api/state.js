@@ -9,6 +9,10 @@
 // presence: { id, name, song, filled } sent by each phone every few seconds, so the
 //   operator can see which phones are connected. Returned as phones: [{ ..., ago }].
 //
+// songs: edited songs from the operator page, or null to go back to songs.js.
+//   Needs header x-edit-pin matching EDIT_PIN; with no EDIT_PIN set, editing is off.
+//   Kept in its own key with no expiry. GET returns songsV, and the songs too with &songs=1.
+//
 // Storage: one Redis hash per room in Upstash Redis (Vercel Marketplace sets
 // KV_REST_API_URL / KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).
 // Without it, state is kept in memory, which only works for local testing.
@@ -16,6 +20,7 @@
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 const PIN = process.env.LEADER_PIN || "";
+const EDIT_PIN = process.env.EDIT_PIN || "";
 const TTL = 172800; // keep a room for 2 days
 const memory = globalThis.__madlibs || (globalThis.__madlibs = {});
 
@@ -48,13 +53,46 @@ async function writeRoom(key, fields) {
 
 const validField = (k) => /^[a-z0-9-]{1,20}:\d{1,3}$/.test(k);
 
+// Edited songs: { v, songs } as JSON in madlibs:{room}:songs.
+async function readSongs(key) {
+  if (!URL_) return memory[key] || null;
+  const raw = (await redis("", ["GET", key])).result;
+  try { return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+async function writeSongs(key, value) {
+  if (!URL_) { memory[key] = value; return; }
+  await redis("", value ? ["SET", key, JSON.stringify(value)] : ["DEL", key]);
+}
+
+// Check edited songs and keep only the expected shape. Returns null if anything is off.
+function cleanSongs(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 12) return null;
+  const ids = new Set();
+  const str = (x, n) => (typeof x === "string" ? x.slice(0, n) : null);
+  const out = [];
+  for (const song of list) {
+    if (!song || typeof song !== "object") return null;
+    const id = str(song.id, 20), title = str(song.title, 80);
+    if (!id || !/^[a-z0-9-]{1,20}$/.test(id) || ids.has(id) || !title) return null;
+    ids.add(id);
+    if (!Array.isArray(song.prompts) || !Array.isArray(song.lyrics)) return null;
+    if (song.prompts.length > 40 || !song.lyrics.length || song.lyrics.length > 80) return null;
+    const prompts = song.prompts.map((p) => str(p, 200));
+    const lyrics = song.lyrics.map((l) => str(l, 400));
+    if (prompts.includes(null) || lyrics.includes(null)) return null;
+    out.push({ id, title, prompts, lyrics });
+  }
+  return out;
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const room = String(req.query.room || "main").replace(/[^a-z0-9-]/gi, "").slice(0, 40) || "main";
   const key = `madlibs:${room}`;
+  const songsKey = `${key}:songs`;
   try {
     if (req.method === "GET") {
-      const h = await readRoom(key);
+      const [h, edited] = await Promise.all([readRoom(key), readSongs(songsKey)]);
       const answers = {};
       for (const [k, v] of Object.entries(h)) {
         if (!validField(k)) continue;
@@ -86,6 +124,9 @@ module.exports = async (req, res) => {
         serverTime: now,
         storage: URL_ ? "redis" : "memory",
         pinRequired: !!PIN,
+        songsV: edited ? edited.v : 0,
+        songs: req.query.songs ? (edited ? edited.songs : null) : undefined,
+        editing: !!EDIT_PIN,
       });
     }
 
@@ -94,9 +135,19 @@ module.exports = async (req, res) => {
       let body = req.body;
       if (typeof body === "string") body = JSON.parse(body || "{}");
       body = body || {};
-      if (JSON.stringify(body).length > 50000) return res.status(413).json({ error: "Too large" });
+      if (JSON.stringify(body).length > 100000) return res.status(413).json({ error: "Too large" });
 
       const v = Date.now();
+      if ("songs" in body) {
+        if (!EDIT_PIN) return res.status(403).json({ error: "Song editing is off. Set EDIT_PIN in Vercel to turn it on." });
+        if (req.headers["x-edit-pin"] !== EDIT_PIN) return res.status(401).json({ error: "Wrong edit PIN" });
+        if (body.songs === null) await writeSongs(songsKey, null);
+        else {
+          const songs = cleanSongs(body.songs);
+          if (!songs) return res.status(400).json({ error: "Those songs don't look right" });
+          await writeSongs(songsKey, { v, songs });
+        }
+      }
       const fields = {};
       if (body.set && typeof body.set === "object") {
         for (const [k, val] of Object.entries(body.set)) {

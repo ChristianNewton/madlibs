@@ -48,6 +48,32 @@
   .phone.lost .what { color: var(--danger); }
   .phones .none { color: var(--muted); font-size: 14px; background: var(--panel); border-radius: 10px; padding: 10px 12px; }
   .tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+  /* Song editor */
+  .editor { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow: auto; }
+  .editor[hidden] { display: none; }
+  .ed-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .ed-top h1 { font-size: 18px; margin: 0; flex: 1; }
+  .ed-top .save { background: var(--accent); color: #1a1000; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 700; cursor: pointer; }
+  .ed-wrap { display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 16px; max-width: 1600px; margin: 0 auto; }
+  @media (max-width: 1100px) { .ed-wrap { grid-template-columns: 1fr; } }
+  .ed-list { display: grid; gap: 6px; align-content: start; }
+  .ed-song { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+  .ed-song.on { border-color: var(--accent); }
+  .ed-song span { flex: 1; }
+  .ed-song button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px 4px; }
+  .ed-song button:hover { color: var(--text); }
+  .ed-form label { display: block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  .ed-form label:first-child { margin-top: 0; }
+  .ed-form input, .ed-form textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #0a0c26; color: var(--text); font: 15px/1.5 system-ui, -apple-system, sans-serif; }
+  .ed-form textarea { resize: vertical; }
+  .ed-help { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+  .ed-help code { background: var(--panel2); border-radius: 4px; padding: 0 5px; color: var(--accent); }
+  .ed-msgs { margin: 0 0 12px; display: grid; gap: 6px; }
+  .ed-msgs div { border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+  .ed-msgs .err { background: #3a1616; color: #ffb4b4; }
+  .ed-msgs .warn { background: #3a2a06; color: #ffd28a; }
+  .ed-preview .line { cursor: default; }
 </style>
 </head>
 <body>
@@ -55,6 +81,7 @@
   <div class="top">
     <h1>🎄 Mad Libs · Singing</h1>
     <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span></span>
+    <button class="link" id="editSongs">Edit songs</button>
     <button class="link" id="openOut">Open output window ↗</button>
   </div>
   <div class="songs" id="songs"></div>
@@ -96,6 +123,38 @@
       <button class="small" id="clearManual">Clear manual entries only</button>
     </div>
   </section>
+</div>
+
+<div class="editor" id="editor" hidden>
+  <div class="ed-top">
+    <h1>Edit songs</h1>
+    <button class="small" id="edRestore">Go back to the original songs</button>
+    <button class="small" id="edCancel">Cancel</button>
+    <button class="save" id="edSave">Save for everyone</button>
+  </div>
+  <div class="ed-wrap">
+    <div>
+      <h2>Songs</h2>
+      <div class="ed-list" id="edList"></div>
+      <div class="tools"><button class="small" id="edAdd">+ Add a song</button></div>
+    </div>
+    <div class="ed-form">
+      <label for="edTitle">Title</label>
+      <input id="edTitle" maxlength="80">
+      <label for="edPrompts">Prompts, one per line</label>
+      <textarea id="edPrompts" rows="9"></textarea>
+      <p class="ed-help">These are what the worship leaders fill in, numbered from 1 in this order.</p>
+      <label for="edLyrics">Lyrics, one slide per line</label>
+      <textarea id="edLyrics" rows="16"></textarea>
+      <p class="ed-help">Put a prompt's number in brackets where the answer goes: <code>[1] the snowman</code>. Use the same number again to repeat an answer. A <code>/</code> breaks the line on the slide. Blank slides are added at the start and end for you.</p>
+      <div class="tools"><button class="danger" id="edDelete">Delete this song</button></div>
+    </div>
+    <div class="ed-preview">
+      <h2>Preview</h2>
+      <div class="ed-msgs" id="edMsgs"></div>
+      <div id="edPreview"></div>
+    </div>
+  </div>
 </div>
 
 <script src="/songs.js"></script>
@@ -304,11 +363,166 @@
     buildTable(); draw();
   };
 
+  // ---------- song editor ----------
+  // Works on a copy of the songs; nothing changes until "Save for everyone".
+  // In the editor, blanks are written [1], [2] (prompt numbers) and a line break is " / ".
+  let draft = null, edIndex = 0;
+  const toEditor = (lyric) => lyric.replace(/\{(\d+)\}/g, (_, i) => `[${Number(i) + 1}]`).replace(/\n/g, " / ");
+  const fromEditor = (line) => line.trim().replace(/\s*\/\s*/g, "\n").replace(/\[\s*(\d+)\s*\]/g, (_, n) => `{${Number(n) - 1}}`);
+  const lines = (text) => text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const slug = (title) => {
+    const base = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 16) || "song";
+    let id = base, n = 2;
+    while (draft.some((s) => s.id === id)) id = `${base}-${n++}`;
+    return id;
+  };
+
+  function openEditor() {
+    draft = JSON.parse(JSON.stringify(SONGS)).map((s) => Object.assign(s, { _orig: s.id }));
+    edIndex = Math.max(0, draft.findIndex((s) => s.id === Sync.local.song));
+    $("editor").hidden = false;
+    edDrawList(); edLoad();
+  }
+  function edDrawList() {
+    $("edList").innerHTML = "";
+    draft.forEach((s, i) => {
+      const row = document.createElement("div");
+      row.className = "ed-song" + (i === edIndex ? " on" : "");
+      const name = document.createElement("span");
+      name.textContent = `${i + 1}. ${s.title || "Untitled"}`;
+      const up = document.createElement("button"); up.textContent = "▲"; up.title = "Move up";
+      const down = document.createElement("button"); down.textContent = "▼"; down.title = "Move down";
+      up.onclick = (e) => { e.stopPropagation(); edMove(i, -1); };
+      down.onclick = (e) => { e.stopPropagation(); edMove(i, 1); };
+      row.onclick = () => { edIndex = i; edDrawList(); edLoad(); };
+      row.append(name, up, down);
+      $("edList").appendChild(row);
+    });
+  }
+  function edMove(i, d) {
+    const j = i + d;
+    if (j < 0 || j >= draft.length) return;
+    [draft[i], draft[j]] = [draft[j], draft[i]];
+    if (edIndex === i) edIndex = j; else if (edIndex === j) edIndex = i;
+    edDrawList();
+  }
+  function edLoad() {
+    const s = draft[edIndex];
+    $("edTitle").value = s.title;
+    $("edPrompts").value = s.prompts.join("\n");
+    $("edLyrics").value = s.lyrics.map(toEditor).join("\n");
+    edPreview();
+  }
+  // Copy the form into the draft song.
+  function edRead() {
+    const s = draft[edIndex];
+    s.title = $("edTitle").value.trim();
+    s.prompts = lines($("edPrompts").value);
+    s.lyrics = lines($("edLyrics").value).map(fromEditor);
+  }
+  function problems(s) {
+    const errs = [], warns = [];
+    if (!s.title) errs.push("Give the song a title.");
+    if (!s.lyrics.length) errs.push("Add at least one lyric line.");
+    const used = new Set();
+    s.lyrics.forEach((l, i) => {
+      for (const m of l.matchAll(/\{(-?\d+)\}/g)) {
+        const n = Number(m[1]);
+        if (n < 0 || n >= s.prompts.length) errs.push(`Line ${i + 1} uses [${n + 1}], but there ${s.prompts.length === 1 ? "is" : "are"} only ${s.prompts.length} prompt${s.prompts.length === 1 ? "" : "s"}.`);
+        else used.add(n);
+      }
+    });
+    s.prompts.forEach((p, i) => { if (!used.has(i)) warns.push(`Prompt ${i + 1} ("${p}") isn't used in the lyrics.`); });
+    return { errs, warns };
+  }
+  function edPreview() {
+    edRead();
+    const s = draft[edIndex];
+    edDrawList();
+    const { errs, warns } = problems(s);
+    $("edMsgs").innerHTML = "";
+    errs.forEach((t) => { const d = document.createElement("div"); d.className = "err"; d.textContent = t; $("edMsgs").appendChild(d); });
+    warns.forEach((t) => { const d = document.createElement("div"); d.className = "warn"; d.textContent = t; $("edMsgs").appendChild(d); });
+    $("edPreview").innerHTML = "";
+    s.lyrics.forEach((l, i) => {
+      const row = document.createElement("div"); row.className = "line";
+      const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
+      const t = document.createElement("span"); t.className = "lyric-text";
+      fillLyric(t, l, [], 6, s.prompts);
+      row.append(n, t);
+      $("edPreview").appendChild(row);
+    });
+  }
+  ["edTitle", "edPrompts", "edLyrics"].forEach((id) => $(id).addEventListener("input", edPreview));
+
+  $("editSongs").onclick = () => {
+    if (Sync.remote.online && !Sync.remote.editing) return alert("Song editing is switched off.\n\nTo turn it on, add an environment variable called EDIT_PIN in Vercel (Settings → Environment Variables), set it to a PIN only you know, and redeploy.");
+    openEditor();
+  };
+  Sync.keysOff = () => !$("editor").hidden;
+  $("edCancel").onclick = () => { if (confirm("Close without saving?")) { $("editor").hidden = true; draft = null; } };
+  $("edAdd").onclick = () => {
+    edRead();
+    draft.push({ id: "", title: "New song", prompts: ["Your first prompt"], lyrics: ["Lyric with a [1] in it"] });
+    edIndex = draft.length - 1;
+    edDrawList(); edLoad();
+    $("edTitle").select();
+  };
+  $("edDelete").onclick = () => {
+    if (draft.length === 1) return alert("There has to be at least one song.");
+    if (!confirm(`Delete ${draft[edIndex].title || "this song"}? It isn't gone for everyone until you press Save.`)) return;
+    draft.splice(edIndex, 1);
+    edIndex = Math.min(edIndex, draft.length - 1);
+    edDrawList(); edLoad();
+  };
+
+  // Answers for a song whose prompts changed no longer line up, so clear them.
+  function answersToClear(newSongs) {
+    const set = {};
+    const clear = (s) => s.prompts.forEach((_, i) => (set[`${s.id}:${i}`] = ""));
+    SONGS.forEach((old) => {
+      const now = newSongs.find((s) => s.id === old.id);
+      if (!now || JSON.stringify(now.prompts) !== JSON.stringify(old.prompts)) clear(old);
+    });
+    return set;
+  }
+  async function saveAndReload(songs, note) {
+    const set = songs ? answersToClear(songs) : answersToClear(Sync.fileSongs);
+    const err = await Sync.saveSongs(songs);
+    if (err) return alert(err);
+    if (Object.keys(set).length) await Sync.post({ set }, true);
+    if (Object.keys(set).length) {
+      const manual = Object.assign({}, Sync.local.manual);
+      for (const k in set) delete manual[k.split(":")[0]];
+      Sync.setLocal({ manual });
+    }
+    if (note) alert(note);
+    $("editor").hidden = true;
+    location.reload();
+  }
+  $("edSave").onclick = async () => {
+    edRead();
+    for (const [i, s] of draft.entries()) {
+      const { errs } = problems(s);
+      if (errs.length) { edIndex = i; edDrawList(); edLoad(); return alert(`Fix ${s.title || "this song"} first:\n\n${errs.join("\n")}`); }
+    }
+    draft.forEach((s) => { if (!s.id) s.id = slug(s.title); });
+    const songs = draft.map(({ id, title, prompts, lyrics }) => ({ id, title, prompts, lyrics }));
+    const cleared = Object.keys(answersToClear(songs)).length;
+    if (!confirm("Save these songs for everyone?\n\nThe worship leaders' phones and the output screen will reload with them." + (cleared ? "\n\nAnswers for songs whose prompts changed will be cleared." : ""))) return;
+    $("edSave").disabled = true;
+    try { await saveAndReload(songs); } finally { $("edSave").disabled = false; }
+  };
+  $("edRestore").onclick = async () => {
+    if (!confirm("Go back to the original songs for everyone? Your edits will be lost.")) return;
+    await saveAndReload(null);
+  };
+
   Sync.onLocal(draw);
   Sync.onRemote(draw);
   Sync.bindKeys();
-  // Hold an update reload while a manual entry is being typed.
-  Sync.busy = () => document.activeElement && document.activeElement.tagName === "INPUT";
+  // Hold an update reload while a manual entry is being typed or the song editor is open.
+  Sync.busy = () => !$("editor").hidden || (document.activeElement && document.activeElement.tagName === "INPUT");
   Sync.start(1000);
   draw();
 </script>
