@@ -30,7 +30,7 @@ h2 b { color: var(--live); }
 .lyric-text { font-size: 19px; line-height: 1.45; }
 .lyric-text .fill { color: var(--accent); font-weight: 700; }
 .lyric-text .fill.empty { display: inline-block; min-width: 3em; border-bottom: 2px solid var(--accent); line-height: 1; }
-.lyric-text .fill.hint { display: inline; min-width: 0; border: 0; color: #e8b04a; font-weight: 600; text-transform: uppercase; opacity: .85; }
+.lyric-text .fill.hint { display: inline; min-width: 0; border: 0; color: #8fb8ff; font-weight: 600; text-transform: uppercase; opacity: .85; }
 
 .banner { border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
 .banner:empty { display: none; }

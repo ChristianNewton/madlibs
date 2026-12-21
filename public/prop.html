@@ -231,7 +231,7 @@
     lastSlides = key;
     stages.forEach((st) => {
       renderSlide(st.slide, s, { kind: "lyric", text: st.lyric }, ans);
-      // Same as renderSlide, but with the prompt in gold where an answer is missing.
+      // Same as renderSlide, but with the prompt (in blue) where an answer is missing.
       const text = st.slide.querySelector(".slide-text");
       const missing = fillLyric(text, st.lyric, ans, null, s.prompts);
       balanceLines(text, 1600);

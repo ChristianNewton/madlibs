@@ -41,12 +41,16 @@
   text-align: center;
   text-shadow: 3.5px 3.5px 5px rgba(0, 0, 0, 0.75);
 }
-/* An answer sits on the blank's underline, like writing on the line. */
+/* An answer sits on the blank's underline, like writing on the line, in gold
+   so the kids can spot their word straight away. */
 .slide-text .fill {
+  color: #ffc93c;
   text-decoration: underline;
   text-decoration-thickness: 0.05em;
   text-underline-offset: 0.12em;
 }
-.slide-text .fill.empty { white-space: pre; }
-/* Operator previews only: the prompt in place of an unfilled blank. */
-.slide-text .fill.hint { white-space: normal; color: #f2c04e; text-decoration: none; }
+/* A blank with no answer yet: just the white line. */
+.slide-text .fill.empty { white-space: pre; color: #fff; }
+/* Operator previews only: the prompt in place of an unfilled blank (blue, so gold
+   always means a real answer). */
+.slide-text .fill.hint { white-space: normal; color: #8fb8ff; text-decoration: none; }
