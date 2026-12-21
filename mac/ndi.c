@@ -56,12 +56,13 @@ const char *ndi_start(const char *name) {
   return NULL;
 }
 
-void ndi_send_bgra(const uint8_t *pixels, int width, int height, int stride, int fps) {
+void ndi_send_bgra(const uint8_t *pixels, int width, int height, int stride, int fps, bool alpha) {
   if (!sender) return;
   video_frame_v2_t f;
   memset(&f, 0, sizeof f);
   f.xres = width; f.yres = height;
-  f.fourcc = 'B' | ('G' << 8) | ('R' << 16) | ((uint32_t)'A' << 24);
+  // BGRX tells NDI there's no alpha to encode, which is less work and bandwidth.
+  f.fourcc = 'B' | ('G' << 8) | ('R' << 16) | ((uint32_t)(alpha ? 'A' : 'X') << 24);
   f.frame_rate_N = fps; f.frame_rate_D = 1;
   f.picture_aspect_ratio = (float)width / (float)height;
   f.frame_format_type = 1;          // progressive

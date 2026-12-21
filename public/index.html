@@ -167,9 +167,16 @@
     drawCount();
   }
 
+  // Only this song's prompts count: an answer left over from an older version
+  // of the song (a prompt that was since removed) isn't one of them.
+  function filledCount(s) {
+    const list = answers[s.id] || [];
+    return s.prompts.filter((_, i) => String(list[i] || "").trim()).length;
+  }
+
   function drawCount() {
     const s = songById(song);
-    const n = (answers[s.id] || []).filter((x) => String(x || "").trim()).length;
+    const n = filledCount(s);
     $("count").textContent = `· ${n} of ${s.prompts.length}`;
   }
 
@@ -205,7 +212,7 @@
   $("who").value = localStorage.getItem("madlibs:name") || "";
   function checkIn() {
     const s = songById(song);
-    const filled = (answers[s.id] || []).filter((x) => String(x || "").trim()).length;
+    const filled = filledCount(s);
     Sync.post({ presence: { id: phoneId, name: $("who").value.trim(), song: s.id, filled } }, false);
   }
   let nameTimer;

@@ -17,7 +17,7 @@
   overflow: hidden;
 }
 /* Matches the ProPresenter slides: Bodoni 72 Oldstyle Bold 80pt, white, all caps,
-   6pt letter spacing, soft shadow, in a centered 1874px-wide text box. */
+   6pt letter spacing, soft shadow, in a centered text box at most 1600px wide. */
 .slide {
   position: absolute;
   inset: 0;
@@ -27,8 +27,10 @@
   padding: 60px 23px;
   transition: opacity 0.35s ease;
 }
+/* Lines are kept under 1600px and evened out (see balanceLines in songs.js). */
 .slide-text {
-  width: 1874px;
+  max-width: 1600px;
+  text-wrap: balance;
   font-family: "ProP Bodoni", "Bodoni 72 Oldstyle", "Bodoni Moda", "Bodoni 72", Didot, serif;
   font-weight: 700;
   font-size: 80px;

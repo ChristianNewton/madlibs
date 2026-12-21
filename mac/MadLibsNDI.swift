@@ -125,6 +125,7 @@ final class Sender {
   private let lock = NSLock()
   private let buf = UnsafeMutableRawPointer.allocate(byteCount: outW * outH * 4, alignment: 64)
   private var have = false
+  private var alpha = false
   private var lastSend: UInt64 = 0
   private(set) var error: String?
   private(set) var newFrames = 0
@@ -154,12 +155,13 @@ final class Sender {
       for y in 0..<h { memcpy(buf + y * outW * 4, src + y * stride, w * 4) }
     }
     have = true
+    alpha = straightAlpha
     newFrames += 1
     sendLocked()
   }
 
   private func sendLocked() {
-    ndi_send_bgra(buf.assumingMemoryBound(to: UInt8.self), Int32(outW), Int32(outH), Int32(outW * 4), Int32(outFPS))
+    ndi_send_bgra(buf.assumingMemoryBound(to: UInt8.self), Int32(outW), Int32(outH), Int32(outW * 4), Int32(outFPS), alpha)
     lastSend = DispatchTime.now().uptimeNanoseconds
   }
 
@@ -171,22 +173,6 @@ final class Sender {
       if have && DispatchTime.now().uptimeNanoseconds - lastSend >= period { sendLocked() }
       lock.unlock()
     }
-  }
-
-  // The exact pixels last sent (shown as the preview).
-  func lastFrame(straightAlpha: Bool) -> NSImage? {
-    lock.lock()
-    guard have else { lock.unlock(); return nil }
-    let data = Data(bytes: buf, count: outW * outH * 4)
-    lock.unlock()
-    let alpha: CGImageAlphaInfo = straightAlpha ? .first : .premultipliedFirst
-    guard let provider = CGDataProvider(data: data as CFData),
-          let cg = CGImage(width: outW, height: outH, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: outW * 4,
-                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                           bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                           provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    else { return nil }
-    return NSImage(cgImage: cg, size: NSSize(width: outW, height: outH))
   }
 }
 
@@ -249,7 +235,9 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
   var operatorView: WKWebView!
   var outputWindow: NSWindow!
   var outputView: WKWebView!
-  var preview = NSImageView()
+  // The preview: every frame sent over NDI, shown the moment it's sent (transitions too).
+  let preview = NSView()
+  let previewLayer = CALayer()
   var status = NSTextField(labelWithString: "Starting…")
   var keyBox: NSButton!
   var sender: Sender!
@@ -330,9 +318,13 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     operatorView.uiDelegate = self
     operatorView.load(URLRequest(url: URL(string: "\(appOrigin)/operator\(room)")!))
 
-    preview.imageScaling = .scaleProportionallyUpOrDown
     preview.wantsLayer = true
     preview.layer?.backgroundColor = NSColor(patternImage: Self.checkerboard()).cgColor
+    preview.layer?.addSublayer(previewLayer)
+    previewLayer.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
+    previewLayer.contentsGravity = .resizeAspect
+    previewLayer.actions = ["contents": NSNull()]   // no fade between frames: show each as it is
+    preview.toolTip = "Exactly what is being sent over NDI"
     status.font = .systemFont(ofSize: 13)
     status.textColor = .secondaryLabelColor
     status.lineBreakMode = .byWordWrapping
@@ -358,8 +350,8 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
       bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
       bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-      preview.widthAnchor.constraint(equalToConstant: 192),
-      preview.heightAnchor.constraint(equalToConstant: 108),
+      preview.widthAnchor.constraint(equalToConstant: 320),
+      preview.heightAnchor.constraint(equalToConstant: 180),
     ])
 
     main = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
@@ -376,11 +368,6 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     // Fallback capture, used only until (or unless) ScreenCaptureKit runs.
     let tick = Timer(timeInterval: 1.0 / Double(outFPS), repeats: true) { [weak self] _ in self?.snapshot() }
     RunLoop.main.add(tick, forMode: .common)
-    let fast = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-      guard let self else { return }
-      self.preview.image = self.sender.lastFrame(straightAlpha: self.keyed)
-    }
-    RunLoop.main.add(fast, forMode: .common)
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.drawStatus() }
     drawStatus()
     if let js = ProcessInfo.processInfo.environment["MADLIBS_DEBUG_JS"] {
@@ -403,6 +390,10 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
                          stride: CVPixelBufferGetBytesPerRow(pb), straightAlpha: self.keyed)
       }
       CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+      // The frame just sent, shown straight from the capture's own memory (no copy).
+      if let surface = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() {
+        DispatchQueue.main.async { self.previewLayer.contents = surface }
+      }
       if !self.smooth { DispatchQueue.main.async { self.smooth = true; self.captureNote = "" } }
     }
     capturer.onFail = { [weak self] msg in
@@ -433,6 +424,11 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
           ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
           self.sender.push(p.baseAddress!, width: outW, height: outH, stride: outW * 4, straightAlpha: straight)
         }
+        let shown = CGImage(width: outW, height: outH, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: outW * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                            provider: CGDataProvider(data: data as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        DispatchQueue.main.async { self.previewLayer.contents = shown }
         DispatchQueue.main.async { self.snapping = false }
       }
     }

@@ -23,7 +23,12 @@
   .keys { font-size: 13px; color: var(--muted); }
   .keys kbd { background: var(--panel2); border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, monospace; }
 
-  .lines { margin-top: 18px; }
+  /* The left side stays put while the lyric list scrolls itself, keeping the line on screen in the middle. */
+  .run { position: sticky; top: 8px; align-self: start; max-height: calc(100vh - 16px); display: flex; flex-direction: column; min-height: 0; }
+  @media (max-width: 900px) { .run { position: static; max-height: none; } }
+  .lines { margin-top: 14px; flex: 1 1 auto; min-height: 140px; overflow-y: auto; position: relative; scroll-behavior: smooth;
+    -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 18px), transparent); padding: 10px 0; }
+  .line.done { opacity: 0.45; }
   .line { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 10px; cursor: pointer; border: 2px solid transparent; }
   .line:hover { background: var(--panel); }
   .line.live { border-color: var(--live); background: var(--panel2); }
@@ -99,7 +104,7 @@
 </header>
 
 <div class="wrap">
-  <section>
+  <section class="run">
     <div class="previews">
       <div>
         <h2>On the screen <b id="liveTag"></b></h2>
@@ -265,7 +270,8 @@
     box.innerHTML = "";
     buildSlides(song).forEach((slide, i, all) => {
       const row = document.createElement("div");
-      row.className = "line" + (slide.kind === "blank" ? " blankline" : "") + (!l.blank && l.index === i ? " live" : "");
+      row.className = "line" + (slide.kind === "blank" ? " blankline" : "") + (!l.blank && l.index === i ? " live" : "")
+        + (i < l.index ? " done" : "");
       const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
       const t = document.createElement("span"); t.className = "lyric-text";
       if (slide.kind === "blank") t.textContent = i === 0 ? "Blank – start" : "Blank – end";
@@ -274,6 +280,19 @@
       row.onclick = () => Sync.go(song.id, i);
       box.appendChild(row);
     });
+    followLine(box, `${song.id}:${l.index}`);
+  }
+
+  // Scroll the list so the line on screen sits in the middle, whenever it moves.
+  let followed = "";
+  function followLine(box, at) {
+    if (at === followed) return;
+    const first = !followed;
+    followed = at;
+    const row = box.querySelector(".line.live") || box.children[Sync.local.index];
+    if (!row) return;
+    const top = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
+    box.scrollTo({ top: Math.max(0, top), behavior: first ? "auto" : "smooth" });
   }
 
   function draw() {
@@ -299,7 +318,8 @@
   function drawStatus() {
     const r = Sync.remote;
     const song = songById(Sync.local.song);
-    const got = (r.answers[song.id] || []).filter((x) => String(x || "").trim()).length;
+    const wl = r.answers[song.id] || [];
+    const got = song.prompts.filter((_, i) => String(wl[i] || "").trim()).length;
     if (r.online) {
       $("dot").className = "dot ok";
       $("conn").textContent = "Online";
@@ -366,7 +386,9 @@
     const song = songById(Sync.local.song);
     if (!confirm(`Reset ${song.title}?\n\nThis clears every answer for this song, on all the worship leaders' phones and in manual entry, and goes back to the start of the song.`)) return;
     const set = {};
-    song.prompts.forEach((_, i) => (set[`${song.id}:${i}`] = ""));
+    // Also clears answers left over from removed prompts.
+    const slots = Math.max(song.prompts.length, (Sync.remote.answers[song.id] || []).length);
+    for (let i = 0; i < slots; i++) set[`${song.id}:${i}`] = "";
     Sync.remote.answers[song.id] = song.prompts.map(() => "");
     Sync.setLocal({ manual: Object.assign({}, Sync.local.manual, { [song.id]: [] }) });
     Sync.go(song.id, 0);

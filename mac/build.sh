@@ -48,6 +48,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-codesign --force --deep -s - "$APP"
+# Signed for this Mac only. The fixed requirement (just the app's id) lets macOS
+# keep the Screen Recording permission from one build to the next; without it,
+# every rebuild looks like a new app and the permission has to be given again.
+codesign --force --deep -s - -r='designated => identifier "local.ccv-madlibs.ndi"' "$APP"
 rm -rf build/*.o build/app-* build/err-*.txt $ICONSET
 echo "Built: mac/$APP"

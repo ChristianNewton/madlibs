@@ -6,8 +6,8 @@
 // Loads libndi and starts a sender with this source name. Returns NULL on
 // success, or a message saying what went wrong.
 const char *ndi_start(const char *name);
-// Sends one BGRA frame. Blocks to keep a steady frame rate.
-void ndi_send_bgra(const uint8_t *pixels, int width, int height, int stride, int fps);
+// Sends one BGRA frame. With alpha false the alpha byte is ignored (BGRX).
+void ndi_send_bgra(const uint8_t *pixels, int width, int height, int stride, int fps, bool alpha);
 // How many receivers are watching right now.
 int ndi_connections(void);
 // Where the runtime was loaded from.

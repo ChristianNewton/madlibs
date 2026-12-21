@@ -136,11 +136,42 @@ window.renderSlide = function (el, song, slide, answers, hints) {
   // 80px like ProPresenter; shrink only if a long answer won't fit.
   let size = 80;
   text.style.fontSize = size + "px";
-  const maxW = 1874, maxH = 1080 - 120;
-  while (size > 40 && (text.scrollHeight > maxH || text.scrollWidth > maxW)) {
+  text.style.width = SLIDE_MAX_W + "px";
+  const maxH = 1080 - 120;
+  while (size > 40 && (text.scrollHeight > maxH || text.scrollWidth > SLIDE_MAX_W)) {
     size -= 4;
     text.style.fontSize = size + "px";
   }
+  window.balanceLines(text, SLIDE_MAX_W);
+};
+
+// Lines are never wider than this, so a long lyric wraps well inside the edges.
+const SLIDE_MAX_W = 1600;
+const balanced = new Map();
+
+// Even out the lines of a wrapped lyric: find the narrowest width that still
+// takes the same number of lines, so a lyric that's a bit too long becomes two
+// similar lines instead of a long line and one word on its own.
+window.balanceLines = function (el, maxW) {
+  const key = el.style.fontSize + "|" + el.innerHTML;
+  el.style.width = maxW + "px";
+  const h = el.offsetHeight;
+  if (!h) { el.style.width = ""; return; }           // not on screen, can't measure
+  if (balanced.has(key)) { el.style.width = balanced.get(key); return; }
+  const lineH = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(el.style.fontSize) * 1.2;
+  let w = "";                                       // one line: just as wide as it needs
+  if (h > lineH * 1.5) {
+    let lo = maxW * 0.3, hi = maxW;
+    while (hi - lo > 2) {
+      const mid = (lo + hi) / 2;
+      el.style.width = mid + "px";
+      if (el.offsetHeight > h || el.scrollWidth > mid + 1) lo = mid; else hi = mid;
+    }
+    w = Math.ceil(hi) + "px";
+  }
+  el.style.width = w;
+  if (balanced.size > 500) balanced.clear();
+  balanced.set(key, w);
 };
 
 // Scale a 1920x1080 .stage to fill its parent, keeping 16:9.

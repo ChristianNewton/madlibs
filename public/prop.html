@@ -284,7 +284,9 @@
     const s = song();
     if (!confirm(`Reset ${s.title}?\n\nThis clears every answer for this song, on the Website slides and all the worship leaders' phones.`)) return;
     const set = {};
-    s.prompts.forEach((_, i) => { set[`${s.id}:${i}`] = ""; delete dirty[`${s.id}:${i}`]; delete status[`${s.id}:${i}`]; });
+    // Also clears answers left over from removed prompts.
+    const slots = Math.max(s.prompts.length, (Sync.remote.answers[s.id] || []).length);
+    for (let i = 0; i < slots; i++) { set[`${s.id}:${i}`] = ""; delete dirty[`${s.id}:${i}`]; delete status[`${s.id}:${i}`]; }
     if (!(await Sync.post({ set }, true))) return alert("Couldn't reach the server, so nothing was cleared. Check the internet and try again.");
     Sync.remote.answers[s.id] = s.prompts.map(() => "");
     fillPrompts(); drawSlides(); drawReady();
