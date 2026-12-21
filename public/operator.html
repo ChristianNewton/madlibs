@@ -108,7 +108,7 @@
     <div class="previews">
       <div>
         <h2>On the screen <b id="liveTag"></b></h2>
-        <div class="preview-box live" id="nowBox"><div class="stage" id="nowStage"><div class="slide blank" id="now"></div></div></div>
+        <div class="preview-box live" id="nowBox"><div class="stage" id="nowStage"><div class="slide blank" id="now"></div><div class="slide blank" id="now2" style="opacity:0"></div></div></div>
       </div>
       <div>
         <h2>Next</h2>
@@ -295,12 +295,28 @@
     box.scrollTo({ top: Math.max(0, top), behavior: first ? "auto" : "smooth" });
   }
 
+  // "On the screen" fades between slides just like the output does.
+  const nowLayers = [$("now"), $("now2")];
+  let nowFront = 0, nowKey = null;
+  function drawNow(song, slide, answers) {
+    const key = slide && slide.kind !== "blank" ? `${song.id}:${Sync.local.index}` : "none";
+    if (key === nowKey) { renderSlide(nowLayers[nowFront], song, slide, answers); return; }
+    const first = nowKey === null;
+    nowKey = key;
+    const next = 1 - nowFront;
+    renderSlide(nowLayers[next], song, slide, answers);
+    for (const el of nowLayers) el.style.transition = first ? "none" : "";
+    nowLayers[next].style.opacity = 1;
+    nowLayers[nowFront].style.opacity = 0;
+    nowFront = next;
+  }
+
   function draw() {
     const l = Sync.local;
     const song = songById(l.song);
     const slides = buildSlides(song);
     const answers = Sync.answersFor(song.id);
-    renderSlide($("now"), song, l.blank ? null : slides[l.index], answers);
+    drawNow(song, l.blank ? null : slides[l.index], answers);
     const nextIdx = l.blank ? l.index : Math.min(slides.length - 1, l.index + 1);
     renderSlide($("next"), song, nextIdx === l.index && !l.blank ? null : slides[nextIdx], answers);
     fitAll();
