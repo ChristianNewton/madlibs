@@ -52,6 +52,8 @@
   .sing .flag.ok { color: var(--live); }
   .sing .preview-box { border-color: var(--line); }
   .sing.missing .preview-box { border-color: #6b4c10; }
+  .prompt .ov { font-size: 13px; color: #ffd28a; margin-top: 6px; }
+  .prompt .ov b { color: var(--accent); }
   .note { font-size: 13px; color: var(--muted); margin: 6px 0 14px; }
   .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 18px; }
 </style>
@@ -95,6 +97,8 @@
   const song = () => SONGS.find((s) => s.id === songId) || SONGS[0];
   // Only what the server has: that's what the Website slides show.
   const serverAnswers = (id) => (Sync.remote.answers[id] || []).map((a) => String(a || ""));
+  // What the slides show: a manual entry from the operator wins over the worship leader's.
+  const shownAnswers = (id) => Sync.answersFor(id).map((a) => String(a || ""));
   const lyricLabel = (l) => l.replace(/\{\d+\}/g, "___").replace(/\n/g, " / ").toUpperCase();
 
   // ---------- song tabs ----------
@@ -162,7 +166,8 @@
       });
       const st = document.createElement("span"); st.className = "st"; st.dataset.k = k;
       row.append(input, st);
-      card.append(label, q, row);
+      const ov = document.createElement("div"); ov.className = "ov"; ov.dataset.k = k; ov.hidden = true;
+      card.append(label, q, row, ov);
       box.appendChild(card);
     });
     fillPrompts();
@@ -171,10 +176,17 @@
   function fillPrompts() {
     const s = song();
     const ans = serverAnswers(s.id);
+    const manual = Sync.manualFor(s.id);
     document.querySelectorAll("#prompts input").forEach((inp) => {
       const k = inp.dataset.k, i = Number(k.split(":")[1]);
       if (document.activeElement !== inp && !(k in dirty)) inp.value = ans[i] || "";
-      inp.closest(".prompt").classList.toggle("missing", !(inp.value || "").trim());
+      inp.closest(".prompt").classList.toggle("missing", !(inp.value || "").trim() && !String(manual[i] || "").trim());
+    });
+    // An operator's manual entry is used on the slides instead of this answer.
+    document.querySelectorAll("#prompts .ov").forEach((ov) => {
+      const m = String(manual[Number(ov.dataset.k.split(":")[1])] || "").trim();
+      ov.hidden = !m;
+      if (m) { ov.textContent = "Operator's manual entry is used on the slides: "; const b = document.createElement("b"); b.textContent = m; ov.appendChild(b); }
     });
     drawStatuses();
   }
@@ -213,7 +225,7 @@
   let lastSlides = "";
   function drawSlides() {
     const s = song();
-    const ans = serverAnswers(s.id);
+    const ans = shownAnswers(s.id);
     const key = JSON.stringify([s.id, ans]);
     if (key === lastSlides) return;
     lastSlides = key;
@@ -222,6 +234,7 @@
       // Same as renderSlide, but with the prompt in gold where an answer is missing.
       const text = st.slide.querySelector(".slide-text");
       const missing = fillLyric(text, st.lyric, ans, null, s.prompts);
+      balanceLines(text, 1600);
       st.wrap.classList.toggle("missing", missing > 0);
       st.flag.className = "flag" + (missing ? "" : " ok");
       st.flag.textContent = missing ? `Waiting for ${missing} answer${missing > 1 ? "s" : ""}` : "Ready ✓";
@@ -234,7 +247,7 @@
   // ---------- readiness, connection, phones ----------
   function drawReady() {
     const s = song(), r = Sync.remote;
-    const ans = serverAnswers(s.id);
+    const ans = shownAnswers(s.id);
     const waiting = s.prompts.map((p, i) => [i, p]).filter(([i]) => !(ans[i] || "").trim());
     const box = $("ready");
     $("dot").className = "dot " + (r.online ? "ok" : "bad");
@@ -282,12 +295,15 @@
 
   $("resetSong").onclick = async () => {
     const s = song();
-    if (!confirm(`Reset ${s.title}?\n\nThis clears every answer for this song, on the Website slides and all the worship leaders' phones.`)) return;
+    if (!confirm(`Reset ${s.title}?\n\nThis clears every answer for this song, on the Website slides, all the worship leaders' phones and the operator's manual entries.`)) return;
     const set = {};
     // Also clears answers left over from removed prompts.
     const slots = Math.max(s.prompts.length, (Sync.remote.answers[s.id] || []).length);
     for (let i = 0; i < slots; i++) { set[`${s.id}:${i}`] = ""; delete dirty[`${s.id}:${i}`]; delete status[`${s.id}:${i}`]; }
-    if (!(await Sync.post({ set }, true))) return alert("Couldn't reach the server, so nothing was cleared. Check the internet and try again.");
+    // Manual entries too, so the slides really are empty.
+    const manual = Object.assign({}, set);
+    for (let i = 0; i < Sync.manualFor(s.id).length; i++) manual[`${s.id}:${i}`] = "";
+    if (!(await Sync.post({ set, manual }, true))) return alert("Couldn't reach the server, so nothing was cleared. Check the internet and try again.");
     Sync.remote.answers[s.id] = s.prompts.map(() => "");
     fillPrompts(); drawSlides(); drawReady();
   };

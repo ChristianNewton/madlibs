@@ -133,7 +133,7 @@
       <thead><tr><th>Prompt</th><th>From worship leader</th><th>Manual entry</th></tr></thead>
       <tbody id="answers"></tbody>
     </table>
-    <p class="manual-note">Anything typed in <b>Manual entry</b> is used instead of the worship leader's answer. It's saved on this computer, so it works with no internet.</p>
+    <p class="manual-note">Anything typed in <b>Manual entry</b> is used instead of the worship leader's answer. It shows on every screen: the output, the Mac app, ProPresenter's Website slides and the worship leaders' phones. It's also saved on this computer, so it works with no internet. <b id="manualWait"></b></p>
     <div class="tools">
       <button class="danger" id="resetSong">Reset this song</button>
       <button class="small" id="clearManual">Clear manual entries only</button>
@@ -226,14 +226,8 @@
       input.placeholder = "Type to override";
       input.autocomplete = "off";
       input.dataset.i = i;
-      input.value = (Sync.local.manual[song.id] || [])[i] || "";
-      input.addEventListener("input", () => {
-        const manual = Object.assign({}, Sync.local.manual);
-        const list = (manual[song.id] || []).slice();
-        list[i] = input.value;
-        manual[song.id] = list;
-        Sync.setLocal({ manual });
-      });
+      input.value = Sync.manualFor(song.id)[i] || "";
+      input.addEventListener("input", () => Sync.setManual(song.id, { [i]: input.value }));
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === "Tab" && !e.shiftKey) {
           const nextInput = body.querySelector(`input[data-i="${i + 1}"]`);
@@ -255,7 +249,7 @@
       td.classList.toggle("none", !v);
     });
     // Keep inputs in step with the other window, unless someone is typing in them.
-    const manual = Sync.local.manual[song.id] || [];
+    const manual = Sync.manualFor(song.id);
     document.querySelectorAll("#answers input").forEach((inp) => {
       if (document.activeElement !== inp) inp.value = manual[inp.dataset.i] || "";
     });
@@ -333,6 +327,8 @@
 
   function drawStatus() {
     const r = Sync.remote;
+    const wait = Sync.manualWaiting;
+    $("manualWait").textContent = wait ? `${wait} manual ${wait === 1 ? "entry isn't" : "entries aren't"} on the other screens yet (no internet). They'll go as soon as it's back.` : "";
     const song = songById(Sync.local.song);
     const wl = r.answers[song.id] || [];
     const got = song.prompts.filter((_, i) => String(wl[i] || "").trim()).length;
@@ -406,7 +402,9 @@
     const slots = Math.max(song.prompts.length, (Sync.remote.answers[song.id] || []).length);
     for (let i = 0; i < slots; i++) set[`${song.id}:${i}`] = "";
     Sync.remote.answers[song.id] = song.prompts.map(() => "");
-    Sync.setLocal({ manual: Object.assign({}, Sync.local.manual, { [song.id]: [] }) });
+    const clearManual = {};
+    for (let i = 0; i < Math.max(slots, Sync.manualFor(song.id).length); i++) clearManual[i] = "";
+    Sync.setManual(song.id, clearManual);
     Sync.go(song.id, 0);
     buildTable(); draw();
     const ok = await Sync.post({ set }, true);
@@ -415,8 +413,9 @@
   $("clearManual").onclick = () => {
     const song = songById(Sync.local.song);
     if (!confirm(`Clear the manual entries for ${song.title}?`)) return;
-    const manual = Object.assign({}, Sync.local.manual, { [song.id]: [] });
-    Sync.setLocal({ manual });
+    const clear = {};
+    for (let i = 0; i < Math.max(song.prompts.length, Sync.manualFor(song.id).length); i++) clear[i] = "";
+    Sync.setManual(song.id, clear);
     buildTable(); draw();
   };
 
@@ -581,11 +580,12 @@
     const set = songs ? answersToClear(songs) : answersToClear(Sync.fileSongs);
     const err = await Sync.saveSongs(songs);
     if (err) return alert(err);
-    if (Object.keys(set).length) await Sync.post({ set }, true);
+    if (Object.keys(set).length) await Sync.post({ set, manual: set }, true);   // manual entries too
     if (Object.keys(set).length) {
       const manual = Object.assign({}, Sync.local.manual);
-      for (const k in set) delete manual[k.split(":")[0]];
-      Sync.setLocal({ manual });
+      const pending = Object.assign({}, Sync.local.pending);
+      for (const k in set) { delete manual[k.split(":")[0]]; delete pending[k]; }
+      Sync.setLocal({ manual, pending });
     }
     if (note) alert(note);
     $("editor").hidden = true;

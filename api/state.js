@@ -6,6 +6,9 @@
 // Each answer is saved on its own ("song:prompt number"), so two phones typing
 // at once can't overwrite each other: a phone only ever sends the boxes it changed.
 // live: which slide the singing computer is showing, so the leaders can follow along.
+// manual: { "deck:0": "beach ball" } typed by the operator under Manual entry. Used
+//   instead of the worship leader's answer, on every screen. "" clears one. GET returns
+//   manual: { deck: [...] } and manualV.
 // presence: { id, name, song, filled } sent by each phone every few seconds, so the
 //   operator can see which phones are connected. Returned as phones: [{ ..., ago }].
 //
@@ -99,8 +102,14 @@ module.exports = async (req, res) => {
         const [song, i] = k.split(":");
         (answers[song] ||= [])[Number(i)] = v;
       }
+      const manual = {};
+      for (const [k, v] of Object.entries(h)) {
+        if (!k.startsWith("_m:") || !validField(k.slice(3))) continue;
+        const [song, i] = k.slice(3).split(":");
+        (manual[song] ||= [])[Number(i)] = v;
+      }
       // Fill gaps so the lists are plain arrays of strings.
-      for (const list of Object.values(answers)) for (let i = 0; i < list.length; i++) if (list[i] == null) list[i] = "";
+      for (const list of [...Object.values(answers), ...Object.values(manual)]) for (let i = 0; i < list.length; i++) if (list[i] == null) list[i] = "";
       // Phones that checked in during the last 10 minutes, newest first.
       const now = Date.now();
       const phones = [];
@@ -118,6 +127,8 @@ module.exports = async (req, res) => {
       return res.status(200).json({
         answers,
         answersV: Number(h._v || 0),
+        manual,
+        manualV: Number(h._mv || 0),
         live,
         liveV: Number(h._lv || 0),
         phones,
@@ -166,6 +177,13 @@ module.exports = async (req, res) => {
         }
       }
       if (Object.keys(fields).length) fields._v = String(v);
+      if (body.manual && typeof body.manual === "object") {
+        let any = false;
+        for (const [k, val] of Object.entries(body.manual)) {
+          if (validField(k)) { fields[`_m:${k}`] = String(val ?? "").slice(0, 200); any = true; }
+        }
+        if (any) fields._mv = String(v);
+      }
       const p = body.presence;
       if (p && typeof p === "object" && /^[a-z0-9]{4,16}$/.test(String(p.id || ""))) {
         fields[`_p:${p.id}`] = JSON.stringify({

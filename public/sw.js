@@ -1,7 +1,7 @@
 // Keeps the pages loadable on the singing computer if the internet drops.
 // Pages and files: try the network first, fall back to the saved copy.
 // /api is never cached.
-const CACHE = "madlibs-v7";
+const CACHE = "madlibs-v8";
 const FILES = ["/", "/operator", "/screen", "/slide", "/prop", "/songs.js", "/sync.js", "/slide.css", "/ui.css", "/bg.jpg", "/icon.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

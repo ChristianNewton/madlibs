@@ -31,7 +31,7 @@
   }
 
   // ---------- server ----------
-  const remote = { answers: {}, answersV: 0, live: null, liveV: 0, online: false, storage: "", lastOk: 0 };
+  const remote = { answers: {}, answersV: 0, manual: {}, manualV: null, live: null, liveV: 0, online: false, storage: "", lastOk: 0 };
   // Remember the last answers we got, so a reload with no internet still has them.
   const lastKey = `madlibs:remote:${room}`;
   try { Object.assign(remote, JSON.parse(localStorage.getItem(lastKey) || "{}"), { online: false }); } catch {}
@@ -48,12 +48,15 @@
       const r = await fetch(api, { cache: "no-store" });
       if (!r.ok) throw new Error(r.status);
       const s = await r.json();
-      const changed = s.answersV !== remote.answersV || s.liveV !== remote.liveV || !remote.online;
+      const changed = s.answersV !== remote.answersV || s.liveV !== remote.liveV || s.manualV !== remote.manualV || !remote.online;
+      const keep = remote.manual;
       Object.assign(remote, s, { online: true, lastOk: Date.now() });
+      if (!s.manual) { remote.manual = {}; remote.manualV = null; }   // a server without manual entries yet
+      else if (s.manualV < sentV) remote.manual = keep;                // an answer from before our last send
       if ((s.songsV || 0) !== songsV) syncSongs();
       pollListeners.forEach((f) => f(remote));
       if (changed) {
-        localStorage.setItem(lastKey, JSON.stringify({ answers: remote.answers, answersV: remote.answersV }));
+        localStorage.setItem(lastKey, JSON.stringify({ answers: remote.answers, answersV: remote.answersV, manual: remote.manual, manualV: remote.manualV }));
         listeners.forEach((f) => f(remote));
       }
     } catch {
@@ -131,7 +134,8 @@
   }
 
   let pin = localStorage.getItem("madlibs:pin") || "";
-  async function post(body, canAsk) {
+  // Sends to the server. Returns the server's version number, or 0 if it failed.
+  async function send(body, canAsk) {
     try {
       const r = await fetch(api, {
         method: "POST",
@@ -141,13 +145,15 @@
       if (r.status === 401 && canAsk) {
         pin = (await askPin("PIN:")) || "";
         localStorage.setItem("madlibs:pin", pin);
-        return post(body, false);
+        return send(body, false);
       }
-      return r.ok;
+      if (!r.ok) return 0;
+      return (await r.json().catch(() => ({}))).v || 1;
     } catch {
-      return false;
+      return 0;
     }
   }
+  const post = async (body, canAsk) => !!(await send(body, canAsk));
 
   // ---------- the singing computer's own state ----------
   // Kept in this browser (localStorage) and shared between its windows,
@@ -169,6 +175,62 @@
     chan && chan.postMessage(local);
     localListeners.forEach((f) => f(local));
   }
+  // ---------- manual entries ----------
+  // Typed by the operator. Kept here first (so they work with no internet), then
+  // sent to the server so every screen, phone and ProP slide uses them too.
+  // local.pending: typed here, not on the server yet. local.manual: this computer's
+  // own copy, only used until the server has been reached.
+  const isOperator = /^\/operator/.test(location.pathname);
+  if (isOperator && !local.pending) {
+    // From before manual entries went to the server: send the ones on this computer.
+    const pending = {};
+    for (const [song, list] of Object.entries(local.manual || {}))
+      (list || []).forEach((v, i) => { if (String(v || "").trim()) pending[`${song}:${i}`] = v; });
+    local.pending = pending;
+    localStorage.setItem(localKey, JSON.stringify(local));
+  }
+  let sentV = 0;
+  // The manual entries for a song: unsent ones here first, then the server's.
+  function manualFor(songId) {
+    const fromServer = remote.manualV != null && remote.manual ? remote.manual[songId] : null;
+    const out = (fromServer || local.manual[songId] || []).slice();
+    for (const [k, v] of Object.entries(local.pending || {})) {
+      const [song, i] = k.split(":");
+      if (song === songId) out[Number(i)] = v;
+    }
+    for (let i = 0; i < out.length; i++) out[i] = out[i] || "";
+    return out;
+  }
+  function setManual(song, values) {   // values: { index: text }
+    const list = (local.manual[song] || []).slice();
+    const pending = Object.assign({}, local.pending);
+    for (const [i, v] of Object.entries(values)) { list[Number(i)] = v; pending[`${song}:${i}`] = v; }
+    setLocal({ manual: Object.assign({}, local.manual, { [song]: list }), pending });
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flushManual, 300);
+  }
+  let flushTimer, flushing = false;
+  async function flushManual() {
+    clearTimeout(flushTimer);
+    const batch = Object.assign({}, local.pending);
+    if (flushing || !Object.keys(batch).length) return;
+    flushing = true;
+    const v = await send({ manual: batch }, true);
+    flushing = false;
+    if (!v) { flushTimer = setTimeout(flushManual, 3000); return; }
+    sentV = Math.max(sentV, v);
+    if (remote.manualV == null) remote.manualV = 0;
+    const pending = Object.assign({}, local.pending);
+    for (const [k, val] of Object.entries(batch)) {
+      const [song, i] = k.split(":");
+      (remote.manual[song] ||= [])[Number(i)] = val;
+      if (pending[k] === val) delete pending[k];
+    }
+    setLocal({ pending });
+    if (Object.keys(pending).length) flushTimer = setTimeout(flushManual, 300);
+  }
+  if (isOperator) setTimeout(flushManual, 1500);   // anything left from before a reload or with no internet
+
   function onExternal(next) { local = next; localListeners.forEach((f) => f(local)); }
   chan && (chan.onmessage = (e) => onExternal(e.data));
   addEventListener("storage", (e) => { if (e.key === localKey) onExternal(readLocal()); });
@@ -176,7 +238,7 @@
   // The answer shown on screen: a manual entry wins, otherwise the worship leader's.
   function answersFor(songId) {
     const fromWL = remote.answers[songId] || [];
-    const manual = local.manual[songId] || [];
+    const manual = manualFor(songId);
     const n = Math.max(fromWL.length, manual.length);
     const out = [];
     for (let i = 0; i < n; i++) out.push(String(manual[i] || "").trim() || fromWL[i] || "");
@@ -232,7 +294,8 @@
   setTimeout(checkUpdate, 3000);
 
   window.Sync = {
-    room, q, remote, post, go, step, bindKeys, answersFor, saveSongs, askPin,
+    room, q, remote, post, go, step, bindKeys, answersFor, saveSongs, askPin, setManual, manualFor,
+    get manualWaiting() { return Object.keys(local.pending || {}).length; },
     get fileSongs() { return JSON.parse(fileSongs); },
     get local() { return local; },
     setLocal,

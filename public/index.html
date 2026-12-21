@@ -14,6 +14,8 @@
   .label { font-weight: 600; margin-bottom: 8px; display: flex; gap: 8px; }
   .label .n { color: var(--muted); font-weight: 400; }
   .card input { width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid var(--line); background: #0a0c26; color: var(--accent); font-size: 18px; font-weight: 600; }
+  .card .ov { font-size: 14px; color: #ffd28a; margin-top: 6px; }
+  .card .ov b { color: var(--accent); }
   .card input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
   .section { margin: 26px 0 10px; }
   .sing { background: var(--panel); border-radius: 12px; padding: 6px; }
@@ -161,10 +163,12 @@
         const next = box.querySelector(`input[data-i="${i + 1}"]`);
         next ? next.focus() : input.blur();
       });
-      card.append(label, input);
+      const ov = document.createElement("div"); ov.className = "ov"; ov.dataset.i = i; ov.hidden = true;
+      card.append(label, input, ov);
       box.appendChild(card);
     });
     drawCount();
+    drawManual();
   }
 
   // Only this song's prompts count: an answer left over from an older version
@@ -180,6 +184,21 @@
     $("count").textContent = `· ${n} of ${s.prompts.length}`;
   }
 
+  // The operator can type over an answer (Manual entry). Show it, since that's what gets sung.
+  const manual = (id) => Sync.manualFor(id).map((m) => String(m || "").trim());
+  function shown(id) {
+    const m = manual(id), mine = answers[id] || [];
+    return Array.from({ length: Math.max(m.length, mine.length) }, (_, i) => m[i] || mine[i] || "");
+  }
+  function drawManual() {
+    const m = manual(song);
+    document.querySelectorAll("#prompts .ov").forEach((ov) => {
+      const v = m[Number(ov.dataset.i)];
+      ov.hidden = !v;
+      if (v) { ov.textContent = "The operator changed this to: "; const b = document.createElement("b"); b.textContent = v; ov.appendChild(b); }
+    });
+  }
+
   function drawLines() {
     const s = songById(song);
     const live = Sync.remote.live;
@@ -191,7 +210,7 @@
       row.className = "line" + (live && live.song === s.id && !live.blank && live.index === i + 1 ? " live" : "");
       const t = document.createElement("div");
       t.className = "lyric-text";
-      fillLyric(t, text, answers[s.id] || [], 6);
+      fillLyric(t, text, shown(s.id), 6);
       row.appendChild(t);
       box.appendChild(row);
     });
@@ -226,6 +245,7 @@
 
   Sync.onRemote((r) => {
     if (r.online) mergeRemote(r.answers);
+    drawManual(); drawLines();
     if (!warned && r.storage === "memory") {
       warned = true;
       $("banner").className = "banner warn";
