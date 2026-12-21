@@ -95,7 +95,7 @@
 <header>
   <div class="top">
     <h1>🎄 Mad Libs · Singing</h1>
-    <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span></span>
+    <span class="conn"><span class="dot" id="dot"></span><span id="conn">Connecting…</span><span class="sync" id="syncInfo" title="How often this page asks the server for new answers. It asks every second while anything is going on, slows down when nothing has happened for 2 minutes, and pauses while the page is hidden, to keep server use low."></span></span>
     <a class="link" id="toProp" href="/prop">ProPresenter view</a>
     <button class="link" id="editSongs">Edit songs</button>
     <button class="link" id="openOut">Open output window ↗</button>
@@ -370,7 +370,7 @@
       return;
     }
     phones.forEach((p, n) => {
-      const lost = p.ago > 15; // phones check in every 5 seconds
+      const lost = p.ago > 30; // phones check in every 10 seconds
       const row = document.createElement("div");
       row.className = "phone" + (lost ? " lost" : "");
       const dot = document.createElement("span");

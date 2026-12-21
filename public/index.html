@@ -241,7 +241,9 @@
     nameTimer = setTimeout(checkIn, 600);
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkIn(); });
-  setInterval(checkIn, 5000);
+  // Every 10 seconds while the page is open on screen (a locked phone stops).
+  setInterval(() => { if (!document.hidden) checkIn(); }, 10000);
+  Sync.selfId = phoneId;   // this phone's own check-in doesn't count as "a phone is here"
 
   Sync.onRemote((r) => {
     if (r.online) mergeRemote(r.answers);

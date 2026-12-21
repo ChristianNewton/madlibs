@@ -48,9 +48,12 @@ async function readRoom(key) {
 }
 
 // Set some fields of the room's hash, leaving every other field alone.
-async function writeRoom(key, fields) {
+// keepAlive: also push back the room's expiry (not needed for a phone check-in,
+// which saves a command on the most frequent write).
+async function writeRoom(key, fields, keepAlive = true) {
   if (!URL_) { memory[key] = Object.assign(memory[key] || {}, fields); return; }
   const pairs = Object.entries(fields).flat();
+  if (!keepAlive) { await redis("", ["HSET", key, ...pairs]); return; }
   await redis("/pipeline", [["HSET", key, ...pairs], ["EXPIRE", key, TTL]]);
 }
 
@@ -95,7 +98,18 @@ module.exports = async (req, res) => {
   const songsKey = `${key}:songs`;
   try {
     if (req.method === "GET") {
-      const [h, edited] = await Promise.all([readRoom(key), readSongs(songsKey)]);
+      // One read for everything: the edited songs' version is kept in the room too
+      // (_sv), so the songs themselves are only read when asked for (&songs=1).
+      const h = await readRoom(key);
+      let songsV = h._sv != null ? Number(h._sv) || 0 : null;
+      let edited = null;
+      if (req.query.songs || songsV == null) {
+        edited = await readSongs(songsKey);
+        if (songsV == null) {   // a room from before _sv: note it once
+          songsV = edited ? edited.v : 0;
+          await writeRoom(key, { _sv: String(songsV) });
+        }
+      }
       const answers = {};
       for (const [k, v] of Object.entries(h)) {
         if (!validField(k)) continue;
@@ -135,7 +149,7 @@ module.exports = async (req, res) => {
         serverTime: now,
         storage: URL_ ? "redis" : "memory",
         pinRequired: !!PIN,
-        songsV: edited ? edited.v : 0,
+        songsV,
         songs: req.query.songs ? (edited ? edited.songs : null) : undefined,
         editing: !!EDIT_PIN,
       });
@@ -152,11 +166,12 @@ module.exports = async (req, res) => {
       if ("songs" in body) {
         if (!EDIT_PIN) return res.status(403).json({ error: "Song editing is off. Set EDIT_PIN in Vercel to turn it on." });
         if (req.headers["x-edit-pin"] !== EDIT_PIN) return res.status(401).json({ error: "Wrong edit PIN" });
-        if (body.songs === null) await writeSongs(songsKey, null);
+        if (body.songs === null) { await writeSongs(songsKey, null); await writeRoom(key, { _sv: "0" }); }
         else {
           const songs = cleanSongs(body.songs);
           if (!songs) return res.status(400).json({ error: "Those songs don't look right" });
           await writeSongs(songsKey, { v, songs });
+          await writeRoom(key, { _sv: String(v) });
         }
       }
       const fields = {};
@@ -194,7 +209,9 @@ module.exports = async (req, res) => {
         });
       }
       if ("live" in body) { fields._live = JSON.stringify(body.live || null); fields._lv = String(v); }
-      if (Object.keys(fields).length) await writeRoom(key, fields);
+      // A phone's check-in alone doesn't need to push back the room's expiry.
+      const onlyPresence = Object.keys(fields).every((k) => k.startsWith("_p:"));
+      if (Object.keys(fields).length) await writeRoom(key, fields, !onlyPresence);
       return res.status(200).json({ ok: true, v });
     }
 

@@ -43,11 +43,98 @@
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
+  // ---------- how often to ask the server ----------
+  // live:   every second or so, while anything is going on (someone typing or
+  //         pressing keys here, a phone connected, or a change in the last 2 minutes)
+  // idle:   every 15 seconds once it's been quiet for 2 minutes
+  // paused: not at all while the page is hidden (a locked phone, a tab in the
+  //         background). Never in the Mac app: its output has to keep up.
+  // Pages open in the same browser (like the Mac app's two pages, or the operator
+  // page and the output window) share one connection: one asks, the others listen.
+  const IDLE_MS = 15000, QUIET_MS = 120000, PHONE_FRESH = 30;
+  const leadKey = `madlibs:lead:${room}`, actKey = `madlibs:active:${room}`, countKey = `madlibs:checks:${room}`;
+  const pageId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const share = "BroadcastChannel" in window ? new BroadcastChannel(`madlibs:share:${room}`) : null;
+  let lastChange = Date.now(), mode = "live", leading = false, pollTimer = null, polling = false, started = false;
+  const isHidden = () => document.hidden && !window.MADLIBS_APP;
+  const lastActive = () => Math.max(Number(localStorage.getItem(actKey)) || 0, lastChange);
+  function wantMode() {
+    if (isHidden()) return "paused";
+    const self = window.Sync && window.Sync.selfId;
+    const phone = (remote.phones || []).some((p) => p.id !== self && p.ago < PHONE_FRESH);
+    return phone || Date.now() - lastActive() < QUIET_MS ? "live" : "idle";
+  }
+  function otherLeader() {
+    try {
+      const l = JSON.parse(localStorage.getItem(leadKey) || "null");
+      return l && l.id !== pageId && Date.now() - l.t < 3500 ? l : null;
+    } catch { return null; }
+  }
+  // Checks made in the last hour by this browser, in one-minute buckets.
+  function countCheck() {
+    try {
+      const m = Math.floor(Date.now() / 60000), c = JSON.parse(localStorage.getItem(countKey) || "{}");
+      c[m] = (c[m] || 0) + 1;
+      for (const k in c) if (Number(k) < m - 60) delete c[k];
+      localStorage.setItem(countKey, JSON.stringify(c));
+    } catch {}
+  }
+  function checksLastHour() {
+    try {
+      const m = Math.floor(Date.now() / 60000), c = JSON.parse(localStorage.getItem(countKey) || "{}");
+      return Object.entries(c).reduce((n, [k, v]) => n + (Number(k) >= m - 59 ? v : 0), 0);
+    } catch { return 0; }
+  }
+
+  async function cycle() {
+    if (!started) return;
+    clearTimeout(pollTimer);
+    mode = wantMode();
+    const other = otherLeader();
+    leading = mode !== "paused" && !(other && other.id < pageId);
+    if (leading) {
+      localStorage.setItem(leadKey, JSON.stringify({ id: pageId, t: Date.now() }));
+      await poll();
+      mode = wantMode();
+    }
+    // A listening page just checks every second that someone is still asking.
+    pollTimer = setTimeout(cycle, !leading ? 1000 : mode === "idle" ? IDLE_MS : pollMs);
+  }
+  // Keep the claim fresh between checks, so an idle page stays the one asking.
+  setInterval(() => { if (leading && !isHidden()) localStorage.setItem(leadKey, JSON.stringify({ id: pageId, t: Date.now() })); }, 1000);
+  // Something happened here: back to live straight away.
+  let lastTouch = 0;
+  function touch() {
+    const now = Date.now();
+    if (now - lastTouch < 2000) return;
+    lastTouch = now;
+    const wasQuiet = now - lastActive() >= QUIET_MS;
+    localStorage.setItem(actKey, String(now));
+    if (wasQuiet) { share && share.postMessage({ wake: true }); if (leading) cycle(); }
+  }
+  ["keydown", "pointerdown", "input"].forEach((ev) => addEventListener(ev, touch, true));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { touch(); cycle(); } });
+
   async function poll() {
+    if (polling) return;
+    polling = true;
+    let s = null;
     try {
       const r = await fetch(api, { cache: "no-store" });
-      if (!r.ok) throw new Error(r.status);
-      const s = await r.json();
+      if (r.ok) s = await r.json();
+    } catch {}
+    polling = false;
+    countCheck();
+    share && share.postMessage({ s });
+    apply(s);
+  }
+  if (share) share.onmessage = (e) => {
+    if (e.data.wake) { if (leading) cycle(); return; }
+    if (!leading) apply(e.data.s);
+  };
+
+  function apply(s) {
+    if (s) {
       const changed = s.answersV !== remote.answersV || s.liveV !== remote.liveV || s.manualV !== remote.manualV || !remote.online;
       const keep = remote.manual;
       Object.assign(remote, s, { online: true, lastOk: Date.now() });
@@ -56,16 +143,39 @@
       if ((s.songsV || 0) !== songsV) syncSongs();
       pollListeners.forEach((f) => f(remote));
       if (changed) {
+        lastChange = Date.now();
         localStorage.setItem(lastKey, JSON.stringify({ answers: remote.answers, answersV: remote.answersV, manual: remote.manual, manualV: remote.manualV }));
         listeners.forEach((f) => f(remote));
       }
-    } catch {
+    } else {
       const was = remote.online;
       remote.online = false;
       if (was) listeners.forEach((f) => f(remote));
       pollListeners.forEach((f) => f(remote));
     }
-    setTimeout(poll, pollMs);
+  }
+
+  // The indicator (#syncInfo, if the page has one), kept up to date.
+  setInterval(() => {
+    const el = document.getElementById("syncInfo");
+    if (!el || !started) return;
+    const i = syncInfo();
+    el.className = "sync " + i.mode;
+    el.textContent = `${i.text} · ${i.checksLastHour} in the last hour`;
+  }, 1000);
+
+  // For the indicator: what this page is doing about the server.
+  function syncInfo() {
+    const every = mode === "idle" ? IDLE_MS : pollMs;
+    return {
+      mode: mode === "paused" ? "paused" : leading ? mode : "shared",
+      every,
+      checksLastHour: checksLastHour(),
+      text: mode === "paused" ? "Paused while hidden"
+        : !leading ? "Sharing another window's connection"
+        : mode === "idle" ? `Idle: checking every ${every / 1000} s`
+        : `Live: checking every ${(every / 1000).toFixed(every % 1000 ? 1 : 0)} s`,
+    };
   }
 
   // A small box asking for a PIN, with the typing hidden (prompt() can't hide it).
@@ -289,7 +399,7 @@
     if (window.Sync.busy && window.Sync.busy()) return setTimeout(reloadWhenFree, 2000);
     location.reload();
   }
-  setInterval(checkUpdate, 20000);
+  setInterval(() => { if (!isHidden()) checkUpdate(); }, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
   setTimeout(checkUpdate, 3000);
 
@@ -302,6 +412,8 @@
     onRemote: (f) => listeners.push(f),
     onPoll: (f) => pollListeners.push(f),
     onLocal: (f) => localListeners.push(f),
-    start(ms) { pollMs = ms || 1000; poll(); },
+    start(ms) { pollMs = ms || 1000; started = true; cycle(); },
+    syncInfo,
+    selfId: null,
   };
 })();

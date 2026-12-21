@@ -325,6 +325,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
   var sender: Sender!
   var compositor: Compositor!
   var snapSeq = 0, shownSeq = 0, lastNew = 0, fades = 0
+  var serverNote = ""            // how often the pages are asking the server (from the page)
   // Read from the capture thread too; a plain Bool is fine for an on/off switch.
   var keyed = defaults.bool(forKey: "keyed")
   var popups: [NSWindow] = []
@@ -524,7 +525,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     let rate = sender.newFrames - lastNew; lastNew = sender.newFrames
     if debug {
       outputView.evaluateJavaScript("JSON.stringify([innerWidth, Sync.local.index, document.documentElement.className])") { r, _ in
-        print("new frames \(rate)/s fades \(self.fades) keyed=\(self.keyed) page \(r ?? "?")"); fflush(stdout)
+        print("new frames \(rate)/s fades \(self.fades) keyed=\(self.keyed) page \(r ?? "?") | \(self.serverNote)"); fflush(stdout)
       }
     }
     let n = ndi_connections()
@@ -533,6 +534,19 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     status.textColor = n > 0 ? .systemGreen : .secondaryLabelColor
     status.stringValue = "Sending \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" at \(outW)×\(outH), \(outFPS) fps, with smooth fades drawn by the app.\(bg) \(who)"
       + "\nIn ProPresenter, add it as a Live Video input."
+      + (serverNote.isEmpty ? "" : "\n" + serverNote)
+    // The app's two pages share one connection; ask whichever one is doing the asking.
+    let js = "window.Sync && Sync.syncInfo ? JSON.stringify(Sync.syncInfo()) : ''"
+    operatorView.evaluateJavaScript(js) { a, _ in
+      self.outputView.evaluateJavaScript(js) { b, _ in
+        let infos = [a, b].compactMap { ($0 as? String)?.data(using: .utf8) }
+          .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard let i = infos.first(where: { ($0["mode"] as? String) != "shared" }) ?? infos.first else { self.serverNote = ""; return }
+        let text = (i["text"] as? String) ?? ""
+        let n = (i["checksLastHour"] as? Int) ?? 0
+        self.serverNote = "Server: \(text) (one connection for both pages), \(n) checks in the last hour."
+      }
+    }
   }
 
   // Closing the main window quits (the hidden output window doesn't count).

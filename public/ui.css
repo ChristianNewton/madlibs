@@ -11,6 +11,10 @@ header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 1
 .top { display: flex; align-items: center; gap: 10px; }
 .top h1 { font-size: 18px; margin: 0; flex: 1; }
 .conn { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.conn .sync { margin-left: 4px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); font-size: 12px; white-space: nowrap; cursor: help; }
+.conn .sync::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--muted); }
+.conn .sync.live::before { background: var(--live); }
+.conn .sync.idle::before { background: #ffd28a; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .dot.ok { background: var(--live); } .dot.bad { background: var(--danger); }
 .link { font-size: 13px; color: var(--muted); text-decoration: none; background: none; border: 1px solid var(--line); padding: 5px 12px; border-radius: 99px; cursor: pointer; }
