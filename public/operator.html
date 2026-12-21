@@ -277,7 +277,22 @@
     followLine(box, `${song.id}:${l.index}`);
   }
 
-  // Scroll the list so the line on screen sits in the middle, whenever it moves.
+  // The left column sticks to the top as the page scrolls. Size it so the lyric
+  // list always ends at the bottom of what's visible, not below it: before the
+  // page is scrolled the column starts under the header, so a plain
+  // "window height" would push its last lines out of sight.
+  const runCol = document.querySelector(".run");
+  function fitRun() {
+    if (!runCol || getComputedStyle(runCol).position !== "sticky") { if (runCol) runCol.style.maxHeight = ""; return; }
+    const top = Math.max(runCol.getBoundingClientRect().top, 8);
+    runCol.style.maxHeight = Math.max(320, innerHeight - top - 8) + "px";
+  }
+  addEventListener("resize", fitRun);
+  addEventListener("scroll", fitRun, { passive: true });
+  requestAnimationFrame(fitRun);
+
+  // Scroll the list so the line on screen sits in the middle of the visible part
+  // of the list, whenever it moves.
   let followed = "";
   function followLine(box, at) {
     if (at === followed) return;
@@ -285,7 +300,10 @@
     followed = at;
     const row = box.querySelector(".line.live") || box.children[Sync.local.index];
     if (!row) return;
-    const top = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
+    fitRun();
+    const r = box.getBoundingClientRect();
+    const seen = Math.max(row.offsetHeight, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    const top = row.offsetTop - (seen - row.offsetHeight) / 2;
     box.scrollTo({ top: Math.max(0, top), behavior: first ? "auto" : "smooth" });
   }
 

@@ -425,25 +425,28 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     preview.wantsLayer = true
     preview.layer?.backgroundColor = NSColor(patternImage: Self.checkerboard()).cgColor
     preview.layer?.addSublayer(previewLayer)
-    previewLayer.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
+    previewLayer.frame = CGRect(x: 0, y: 0, width: 160, height: 90)
     previewLayer.contentsGravity = .resizeAspect
     previewLayer.actions = ["contents": NSNull()]   // no fade between frames: show each as it is
     preview.toolTip = "Exactly what is being sent over NDI"
-    status.font = .systemFont(ofSize: 13)
+    status.font = .systemFont(ofSize: 11)
     status.textColor = .secondaryLabelColor
-    status.lineBreakMode = .byWordWrapping
-    status.maximumNumberOfLines = 4
-    status.preferredMaxLayoutWidth = 700
-    let title = NSTextField(labelWithString: "NDI output")
-    title.font = .boldSystemFont(ofSize: 13)
-    keyBox = NSButton(checkboxWithTitle: "Transparent background, for keying the lyrics over something else",
+    status.lineBreakMode = .byTruncatingTail
+    status.maximumNumberOfLines = 2
+    status.cell?.truncatesLastVisibleLine = true
+    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    status.toolTip = "In ProPresenter or Resolume, add it as an NDI / Live Video input."
+    keyBox = NSButton(checkboxWithTitle: "Transparent background (for keying)",
                       target: self, action: #selector(toggleKey))
+    keyBox.controlSize = .small
+    keyBox.font = .systemFont(ofSize: 11)
+    keyBox.toolTip = "Sends the lyrics with a see-through background, to key them over something else."
     keyBox.state = keyed ? .on : .off
-    let text = NSStackView(views: [title, status, keyBox])
-    text.orientation = .vertical; text.alignment = .leading; text.spacing = 5
+    let text = NSStackView(views: [status, keyBox])
+    text.orientation = .vertical; text.alignment = .leading; text.spacing = 3
     let bar = NSStackView(views: [preview, text])
-    bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 14
-    bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+    bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = 10
+    bar.edgeInsets = NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
     let root = NSView()
     for v in [operatorView!, bar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
     NSLayoutConstraint.activate([
@@ -454,8 +457,8 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
       bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
       bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-      preview.widthAnchor.constraint(equalToConstant: 320),
-      preview.heightAnchor.constraint(equalToConstant: 180),
+      preview.widthAnchor.constraint(equalToConstant: 160),
+      preview.heightAnchor.constraint(equalToConstant: 90),
     ])
 
     main = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
@@ -529,11 +532,10 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
       }
     }
     let n = ndi_connections()
-    let who = n == 0 ? "Nothing is receiving it yet." : n == 1 ? "1 receiver connected." : "\(n) receivers connected."
-    let bg = keyed ? " Transparent background (with alpha)." : ""
+    let who = n == 0 ? "nothing receiving yet" : n == 1 ? "1 receiver" : "\(n) receivers"
+    let bg = keyed ? " · transparent" : ""
     status.textColor = n > 0 ? .systemGreen : .secondaryLabelColor
-    status.stringValue = "Sending \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" at \(outW)×\(outH), \(outFPS) fps, with smooth fades drawn by the app.\(bg) \(who)"
-      + "\nIn ProPresenter, add it as a Live Video input."
+    status.stringValue = "NDI \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" · \(outW)×\(outH) \(outFPS) fps\(bg) · \(who)"
       + (serverNote.isEmpty ? "" : "\n" + serverNote)
     // The app's two pages share one connection; ask whichever one is doing the asking.
     let js = "window.Sync && Sync.syncInfo ? JSON.stringify(Sync.syncInfo()) : ''"
@@ -544,7 +546,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
         guard let i = infos.first(where: { ($0["mode"] as? String) != "shared" }) ?? infos.first else { self.serverNote = ""; return }
         let text = (i["text"] as? String) ?? ""
         let n = (i["checksLastHour"] as? Int) ?? 0
-        self.serverNote = "Server: \(text) (one connection for both pages), \(n) checks in the last hour."
+        self.serverNote = "Server: \(text) · \(n) checks in the last hour"
       }
     }
   }
