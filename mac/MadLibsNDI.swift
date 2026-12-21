@@ -10,7 +10,6 @@
 
 import AppKit
 import WebKit
-import ScreenCaptureKit
 import Accelerate
 import CoreMedia
 
@@ -117,28 +116,29 @@ final class SiteProxy: NSObject, WKURLSchemeHandler {
 
 // MARK: - NDI sender
 //
-// Each new frame is sent the moment it arrives, so motion stays smooth. When
-// the page isn't changing, no new frames come, so the last one is repeated to
-// keep the feed at a steady rate.
+// Frames go out on one steady clock: exactly 60 a second, paced by NDI itself.
+// Before each one, `beforeFrame` runs (the app draws the next step of a fade
+// there), so every step of a fade lands on its own frame.
 
 final class Sender {
   private let lock = NSLock()
   private let buf = UnsafeMutableRawPointer.allocate(byteCount: outW * outH * 4, alignment: 64)
   private var have = false
   private var alpha = false
-  private var lastSend: UInt64 = 0
   private(set) var error: String?
   private(set) var newFrames = 0
+  private(set) var sent = 0
+  var beforeFrame: () -> Void = {}
 
   init() {
     if let e = ndi_start(ndiName) { error = String(cString: e); return }
-    let t = Thread { [weak self] in self?.repeatLoop() }
+    let t = Thread { [weak self] in self?.loop() }
     t.qualityOfService = .userInteractive
     t.start()
   }
 
-  // Copies a BGRA frame in and sends it right away. With `straightAlpha`, the
-  // frame's premultiplied alpha is converted to the straight alpha NDI expects.
+  // Copies in the frame to send next. With `straightAlpha`, the frame's
+  // premultiplied alpha is converted to the straight alpha NDI expects.
   func push(_ src: UnsafeRawPointer, width: Int, height: Int, stride: Int, straightAlpha: Bool) {
     guard error == nil else { return }
     lock.lock(); defer { lock.unlock() }
@@ -157,66 +157,148 @@ final class Sender {
     have = true
     alpha = straightAlpha
     newFrames += 1
-    sendLocked()
   }
 
-  private func sendLocked() {
-    ndi_send_bgra(buf.assumingMemoryBound(to: UInt8.self), Int32(outW), Int32(outH), Int32(outW * 4), Int32(outFPS), alpha)
-    lastSend = DispatchTime.now().uptimeNanoseconds
-  }
-
-  private func repeatLoop() {
-    let period = 1_000_000_000 / UInt64(outFPS)
+  private func loop() {
     while true {
-      usleep(useconds_t(period / 4000))
+      beforeFrame()
       lock.lock()
-      if have && DispatchTime.now().uptimeNanoseconds - lastSend >= period { sendLocked() }
+      if have {
+        // Waits until this frame's turn, so frames leave exactly 1/60 s apart.
+        ndi_send_bgra(buf.assumingMemoryBound(to: UInt8.self), Int32(outW), Int32(outH), Int32(outW * 4), Int32(outFPS), alpha)
+        sent += 1
+      }
       lock.unlock()
+      if !have { usleep(16_000) }
     }
   }
 }
 
-// MARK: - Capture: ScreenCaptureKit gets every frame the page draws, as it draws it
+// MARK: - Output: each slide is a still picture; the app draws the fades
 
-final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
-  private var stream: SCStream?
-  private let queue = DispatchQueue(label: "madlibs.capture", qos: .userInteractive)
-  var onFrame: (CVPixelBuffer) -> Void = { _ in }
-  var onFail: (String) -> Void = { _ in }
+// The page is only drawn when a slide changes. The app takes an exact picture
+// of it, then blends from the old picture to the new one itself, 60 times a
+// second, like the page's own 0.35 s fade. That keeps every fade perfectly smooth,
+// whatever the Mac is doing, and needs no Screen Recording permission.
 
-  func start(windowID: CGWindowID) {
-    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, err in
-      guard let win = content?.windows.first(where: { $0.windowID == windowID }) else {
-        self.onFail(err?.localizedDescription ?? "Couldn't find the output window to capture."); return
+final class Compositor {
+  private let q = DispatchQueue(label: "madlibs.compose", qos: .userInteractive)
+  private let sender: Sender
+  private var pool: CVPixelBufferPool?
+  private var current: CVPixelBuffer?            // what's on air now
+  private var from: CVPixelBuffer?, to: CVPixelBuffer?
+  private var fadeStart: UInt64 = 0
+  private var fading = false
+  private let fadeSeconds = 0.35                  // same as the page (.slide transition)
+  var straightAlpha: () -> Bool = { false }
+  var onShow: (IOSurface) -> Void = { _ in }
+
+  init(sender: Sender) {
+    self.sender = sender
+    let attrs: [CFString: Any] = [
+      kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey: outW, kCVPixelBufferHeightKey: outH,
+      kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+      kCVPixelBufferBytesPerRowAlignmentKey: 64,
+    ]
+    CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool)
+    sender.beforeFrame = { [weak self] in self?.q.sync { self?.tick() } }
+  }
+
+  // A new picture of the page. With fade, blend to it; otherwise cut to it
+  // (during a fade, it just becomes what the fade is heading to).
+  func show(_ image: CGImage, fade: Bool) {
+    q.async {
+      guard let pb = self.newBuffer() else { return }
+      CVPixelBufferLockBaseAddress(pb, [])
+      if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: outW, height: outH, bitsPerComponent: 8,
+                             bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+        ctx.clear(CGRect(x: 0, y: 0, width: outW, height: outH))
+        ctx.interpolationQuality = image.width == outW ? .none : .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: outW, height: outH))
       }
-      let cfg = SCStreamConfiguration()
-      cfg.width = outW; cfg.height = outH
-      cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(outFPS))
-      cfg.pixelFormat = kCVPixelFormatType_32BGRA
-      cfg.colorSpaceName = CGColorSpace.sRGB
-      cfg.showsCursor = false
-      cfg.queueDepth = 4
-      if #available(macOS 14.0, *) {
-        cfg.ignoreShadowsSingleWindow = true
-        cfg.shouldBeOpaque = false
-        cfg.captureResolution = .best
+      CVPixelBufferUnlockBaseAddress(pb, [])
+      if fade, let cur = self.current {
+        self.from = cur; self.to = pb
+        self.fadeStart = DispatchTime.now().uptimeNanoseconds
+        self.fading = true
+      } else if self.fading {
+        self.to = pb
+      } else {
+        self.current = pb
+        self.output(pb)
       }
-      let s = SCStream(filter: SCContentFilter(desktopIndependentWindow: win), configuration: cfg, delegate: self)
-      do { try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.queue) }
-      catch { self.onFail(error.localizedDescription); return }
-      s.startCapture { e in if let e { self.onFail(e.localizedDescription) } }
-      self.stream = s
     }
   }
 
-  func stream(_ s: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
-    guard type == .screen,
-          let info = (CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
-          let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
-          let pb = sb.imageBuffer else { return }
-    onFrame(pb)
+  // Send the picture again, e.g. after the transparent background is switched.
+  func resend() { q.async { if let c = self.current, !self.fading { self.output(c) } } }
+
+  private func tick() {
+    guard fading, let a = from, let b = to else { return }
+    let t = Double(DispatchTime.now().uptimeNanoseconds - fadeStart) / 1e9 / fadeSeconds
+    if t >= 1 {
+      fading = false; from = nil; to = nil
+      current = b
+      output(b)
+      return
+    }
+    guard let out = newBuffer() else { return }
+    blend(a, b, out, Self.ease(t))
+    current = out
+    output(out)
   }
-  func stream(_ s: SCStream, didStopWithError e: Error) { onFail(e.localizedDescription) }
+
+  // CSS "ease": cubic-bezier(0.25, 0.1, 0.25, 1).
+  static func ease(_ x: Double) -> Double {
+    func bez(_ t: Double, _ p1: Double, _ p2: Double) -> Double { 3 * (1 - t) * (1 - t) * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t }
+    var lo = 0.0, hi = 1.0
+    for _ in 0..<20 { let m = (lo + hi) / 2; if bez(m, 0.25, 0.25) < x { lo = m } else { hi = m } }
+    return bez((lo + hi) / 2, 0.1, 1)
+  }
+
+  // out = a + (b - a) * t, on every byte (premultiplied, so alpha fades right too).
+  private func blend(_ a: CVPixelBuffer, _ b: CVPixelBuffer, _ out: CVPixelBuffer, _ t: Double) {
+    for pb in [a, b] { CVPixelBufferLockBaseAddress(pb, .readOnly) }
+    CVPixelBufferLockBaseAddress(out, [])
+    let pa = UnsafeRawPointer(CVPixelBufferGetBaseAddress(a)!), pbb = UnsafeRawPointer(CVPixelBufferGetBaseAddress(b)!)
+    let po = CVPixelBufferGetBaseAddress(out)!
+    let total = CVPixelBufferGetBytesPerRow(out) * outH
+    let w = UInt16(max(0, min(256, Int((t * 256).rounded()))))
+    let vw = SIMD32<UInt16>(repeating: w), viw = SIMD32<UInt16>(repeating: 256 - w)
+    let parts = 8, chunk = (total / parts) & ~31
+    DispatchQueue.concurrentPerform(iterations: parts) { p in
+      var i = p * chunk
+      let end = p == parts - 1 ? total : i + chunk
+      while i + 32 <= end {
+        let x = SIMD32<UInt16>(truncatingIfNeeded: pa.loadUnaligned(fromByteOffset: i, as: SIMD32<UInt8>.self))
+        let y = SIMD32<UInt16>(truncatingIfNeeded: pbb.loadUnaligned(fromByteOffset: i, as: SIMD32<UInt8>.self))
+        po.storeBytes(of: SIMD32<UInt8>(truncatingIfNeeded: (x &* viw &+ y &* vw) &>> 8), toByteOffset: i, as: SIMD32<UInt8>.self)
+        i += 32
+      }
+    }
+    CVPixelBufferUnlockBaseAddress(out, [])
+    for pb in [a, b] { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+  }
+
+  private func newBuffer() -> CVPixelBuffer? {
+    var pb: CVPixelBuffer?
+    guard let pool else { return nil }
+    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
+    return pb
+  }
+
+  private func output(_ pb: CVPixelBuffer) {
+    CVPixelBufferLockBaseAddress(pb, .readOnly)
+    if let base = CVPixelBufferGetBaseAddress(pb) {
+      sender.push(base, width: outW, height: outH, stride: CVPixelBufferGetBytesPerRow(pb), straightAlpha: straightAlpha())
+    }
+    CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+    if let surface = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() {
+      DispatchQueue.main.async { self.onShow(surface) }
+    }
+  }
 }
 
 // Turns off a WebKit setting that has no public switch, if this macOS has it.
@@ -230,7 +312,7 @@ func setPrivate(_ obj: NSObject, _ key: String, _ value: Bool) {
 
 // MARK: - App
 
-final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate {
+final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate, WKScriptMessageHandler {
   var main: NSWindow!
   var operatorView: WKWebView!
   var outputWindow: NSWindow!
@@ -241,10 +323,8 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
   var status = NSTextField(labelWithString: "Starting…")
   var keyBox: NSButton!
   var sender: Sender!
-  let capturer = WindowCapture()
-  var smooth = false              // true once ScreenCaptureKit is delivering frames
-  var captureNote = ""            // why it isn't, if it isn't
-  var snapping = false, lastNew = 0
+  var compositor: Compositor!
+  var snapSeq = 0, shownSeq = 0, lastNew = 0, fades = 0
   // Read from the capture thread too; a plain Bool is fine for an on/off switch.
   var keyed = defaults.bool(forKey: "keyed")
   var popups: [NSWindow] = []
@@ -272,19 +352,41 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     c.addUserScript(WKUserScript(source: """
       window.__madlibsKey = (on) => document.documentElement.classList.toggle('key', on);
       __madlibsKey(\(keyed));
+      // The app draws the fades, so the page switches slides instantly and
+      // says when it has: fade for a new slide, cut for anything else.
+      let fade = false, queued = false;
+      const tell = (f) => {
+        fade = fade || f;
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          queued = false;
+          window.webkit.messageHandlers.madlibs.postMessage({ fade });
+          fade = false;
+        }));
+      };
       addEventListener('DOMContentLoaded', () => {
         const s = document.createElement('style');
-        s.textContent = '#hint{display:none!important} body{cursor:none}' +
+        s.textContent = '#hint{display:none!important} body{cursor:none} .slide{transition:none!important}' +
           ' html.key, html.key body { background: transparent !important }' +
           ' html.key .stage { background: none !important }';
         document.head.appendChild(s);
+        new MutationObserver((ms) => tell(ms.some((m) => m.type === 'attributes' && m.attributeName === 'style' &&
+          m.target.classList && m.target.classList.contains('slide'))))
+          .observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+        tell(false);
       });
+      addEventListener('load', () => tell(false));
+      if (document.fonts) document.fonts.ready.then(() => tell(false));
       """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
   }
 
   func applicationDidFinishLaunching(_ n: Notification) {
     buildMenu()
     sender = Sender()
+    compositor = Compositor(sender: sender)
+    compositor.straightAlpha = { [weak self] in self?.keyed ?? false }
+    compositor.onShow = { [weak self] surface in self?.previewLayer.contents = surface }
 
     // The output page, never shown: it's what goes out over NDI.
     outputWindow = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: outW, height: outH),
@@ -295,6 +397,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     outputWindow.hasShadow = false
     let oc = config()
     outputScripts(oc.userContentController)
+    oc.userContentController.add(self, name: "madlibs")
     // The hidden page must keep running and drawing as if it were on screen.
     for key in ["_hiddenPageDOMTimerThrottlingEnabled", "_hiddenPageDOMTimerThrottlingAutoIncreases",
                 "_pageVisibilityBasedProcessSuppressionEnabled"] {
@@ -364,10 +467,8 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     main.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
 
-    startCapture()
-    // Fallback capture, used only until (or unless) ScreenCaptureKit runs.
-    let tick = Timer(timeInterval: 1.0 / Double(outFPS), repeats: true) { [weak self] _ in self?.snapshot() }
-    RunLoop.main.add(tick, forMode: .common)
+    // Now and then, a fresh picture anyway, in case a change was missed.
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.snapshot(fade: false) }
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.drawStatus() }
     drawStatus()
     if let js = ProcessInfo.processInfo.environment["MADLIBS_DEBUG_JS"] {
@@ -375,62 +476,28 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     }
   }
 
-  func startCapture() {
-    guard sender.error == nil else { return }
-    if !CGPreflightScreenCaptureAccess() {
-      CGRequestScreenCaptureAccess()   // asks once; macOS remembers the answer
-      captureNote = "For the smoothest output, allow Mad Libs NDI in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen it."
-      return
-    }
-    capturer.onFrame = { [weak self] pb in
-      guard let self else { return }
-      CVPixelBufferLockBaseAddress(pb, .readOnly)
-      if let base = CVPixelBufferGetBaseAddress(pb) {
-        self.sender.push(base, width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb),
-                         stride: CVPixelBufferGetBytesPerRow(pb), straightAlpha: self.keyed)
-      }
-      CVPixelBufferUnlockBaseAddress(pb, .readOnly)
-      // The frame just sent, shown straight from the capture's own memory (no copy).
-      if let surface = CVPixelBufferGetIOSurface(pb)?.takeUnretainedValue() {
-        DispatchQueue.main.async { self.previewLayer.contents = surface }
-      }
-      if !self.smooth { DispatchQueue.main.async { self.smooth = true; self.captureNote = "" } }
-    }
-    capturer.onFail = { [weak self] msg in
-      DispatchQueue.main.async { self?.smooth = false; self?.captureNote = "Smooth capture stopped (\(msg)), using the fallback." }
-    }
-    capturer.start(windowID: CGWindowID(outputWindow.windowNumber))
+  // The output page says a slide changed: take its picture.
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+    let fade = ((m.body as? [String: Any])?["fade"] as? Bool) ?? false
+    if fade { fades += 1 }
+    snapshot(fade: fade)
+    // A second look a moment later, in case the first was taken a frame early.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.snapshot(fade: false) }
   }
 
-  // Fallback: grab still pictures of the page. Not as smooth.
-  func snapshot() {
-    guard !smooth, sender.error == nil, !snapping, !outputView.isLoading else { return }
-    snapping = true
+  func snapshot(fade: Bool) {
+    guard sender.error == nil, !outputView.isLoading else { return }
+    snapSeq += 1
+    let seq = snapSeq
     let cfg = WKSnapshotConfiguration()
     cfg.rect = outputView.bounds
     cfg.snapshotWidth = NSNumber(value: Double(outputView.bounds.width))
     cfg.afterScreenUpdates = false
-    let straight = keyed
     outputView.takeSnapshot(with: cfg) { [weak self] img, _ in
-      guard let self else { return }
-      guard let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { self.snapping = false; return }
-      DispatchQueue.global(qos: .userInteractive).async {
-        var data = Data(count: outW * outH * 4)
-        data.withUnsafeMutableBytes { p in
-          let ctx = CGContext(data: p.baseAddress, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: outW * 4,
-                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-          ctx.interpolationQuality = cg.width == outW ? .none : .high
-          ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
-          self.sender.push(p.baseAddress!, width: outW, height: outH, stride: outW * 4, straightAlpha: straight)
-        }
-        let shown = CGImage(width: outW, height: outH, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: outW * 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                            provider: CGDataProvider(data: data as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-        DispatchQueue.main.async { self.previewLayer.contents = shown }
-        DispatchQueue.main.async { self.snapping = false }
-      }
+      guard let self, seq > self.shownSeq || fade,
+            let cg = img?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+      self.shownSeq = max(self.shownSeq, seq)
+      self.compositor.show(cg, fade: fade)
     }
   }
 
@@ -439,6 +506,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     defaults.set(keyed, forKey: "keyed")
     outputScripts(outputView.configuration.userContentController)   // keeps it after a page reload
     outputView.evaluateJavaScript("__madlibsKey(\(keyed))")
+    compositor.resend()
     drawStatus()
   }
 
@@ -456,16 +524,15 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate, NSWindowDelegate
     let rate = sender.newFrames - lastNew; lastNew = sender.newFrames
     if debug {
       outputView.evaluateJavaScript("JSON.stringify([innerWidth, Sync.local.index, document.documentElement.className])") { r, _ in
-        print("smooth=\(self.smooth) new frames \(rate)/s keyed=\(self.keyed) page \(r ?? "?") \(self.captureNote)"); fflush(stdout)
+        print("new frames \(rate)/s fades \(self.fades) keyed=\(self.keyed) page \(r ?? "?")"); fflush(stdout)
       }
     }
     let n = ndi_connections()
     let who = n == 0 ? "Nothing is receiving it yet." : n == 1 ? "1 receiver connected." : "\(n) receivers connected."
-    let how = smooth ? "Smooth capture" : "Basic capture"
     let bg = keyed ? " Transparent background (with alpha)." : ""
-    status.textColor = !captureNote.isEmpty ? .systemOrange : n > 0 ? .systemGreen : .secondaryLabelColor
-    status.stringValue = "Sending \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" at \(outW)×\(outH), \(outFPS) fps. \(how), \(rate) new frames in the last second.\(bg) \(who)"
-      + (captureNote.isEmpty ? "\nIn ProPresenter, add it as a Live Video input." : "\n" + captureNote)
+    status.textColor = n > 0 ? .systemGreen : .secondaryLabelColor
+    status.stringValue = "Sending \"\(Host.current().localizedName ?? "This Mac") (\(ndiName))\" at \(outW)×\(outH), \(outFPS) fps, with smooth fades drawn by the app.\(bg) \(who)"
+      + "\nIn ProPresenter, add it as a Live Video input."
   }
 
   // Closing the main window quits (the hidden output window doesn't count).

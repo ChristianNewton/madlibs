@@ -12,7 +12,7 @@ built=()
 for arch in arm64 x86_64; do
   if clang -O2 -target $arch-apple-macos13 -c ndi.c -o build/ndi-$arch.o &&
      swiftc -O -target $arch-apple-macos13 -import-objc-header ndi.h MadLibsNDI.swift build/ndi-$arch.o \
-       -framework AppKit -framework WebKit -framework ScreenCaptureKit -framework Accelerate -framework CoreMedia -o build/app-$arch 2>build/err-$arch.txt; then
+       -framework AppKit -framework WebKit -framework Accelerate -framework CoreMedia -o build/app-$arch 2>build/err-$arch.txt; then
     built+=(build/app-$arch)
   elif [ $arch = arm64 ]; then cat build/err-$arch.txt; exit 1
   else echo "(Skipped the Intel build: these build tools can't make one.)"; fi
