@@ -37,7 +37,7 @@ ProPresenter still runs the prompt slides as normal. This app takes over once it
    ```bash
    mac/build.sh
    ```
-   That makes `mac/build/Mad Libs NDI.app`. Drag it to Applications. To open it the first time, right-click it and choose **Open**, since it isn't signed by Apple. Allow it to find devices on the local network when asked.
+   That builds **Mad Libs NDI** and installs it in Applications (if it's open, it's quit and reopened from there). Open it from Applications, Launchpad or Spotlight. To open it the first time, right-click it and choose **Open**, since it isn't signed by Apple. Allow it to find devices on the local network when asked.
 3. Open it. The window is the normal operator page. Run the songs exactly as before (buttons, arrow keys or a clicker while the window is in front).
 4. The feed is called **Mad Libs Lyrics** (1920×1080, 60 fps). Add it to ProPresenter as a **Live Video** input, as in step 5 below. The bar along the bottom of the app shows a small preview of what's going out and how many receivers are connected.
 5. The first time it opens, macOS asks to let it record the screen. Allow it in **System Settings → Privacy & Security → Screen & System Audio Recording**, then reopen the app. It only captures its own hidden output page, and this gives the smoothest feed. Without it the app still sends, but with less smooth motion. The status line says **Smooth capture** when it's on. A rebuilt copy of the app may need allowing again.

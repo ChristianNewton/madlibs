@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds "Mad Libs NDI.app" into mac/build. Needs Xcode or the Command Line Tools.
+# Builds "Mad Libs NDI.app" and installs it in /Applications (quitting and
+# reopening it if it's running). Needs Xcode or the Command Line Tools.
 # The NDI runtime is loaded when the app opens (install NDI Tools for Mac).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -53,4 +54,24 @@ PLIST
 # every rebuild looks like a new app and the permission has to be given again.
 codesign --force --deep -s - -r='designated => identifier "local.ccv-madlibs.ndi"' "$APP"
 rm -rf build/*.o build/app-* build/err-*.txt $ICONSET
-echo "Built: mac/$APP"
+
+# Put it in Applications, so there's one copy and it opens from Launchpad,
+# Spotlight and the Dock like any other app. (Pass --no-install to skip.)
+DEST="/Applications/Mad Libs NDI.app"
+if [ "${1:-}" = "--no-install" ]; then
+  echo "Built: mac/$APP"
+elif [ -w /Applications ]; then
+  running=$(pgrep -f "Mad Libs NDI.app/Contents/MacOS/Mad Libs NDI" || true)
+  if [ -n "$running" ]; then
+    osascript -e 'tell application id "local.ccv-madlibs.ndi" to quit' >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "Mad Libs NDI.app/Contents/MacOS/Mad Libs NDI" >/dev/null || break; sleep 0.5; done
+  fi
+  rm -rf "$DEST"
+  ditto "$APP" "$DEST"
+  rm -rf "$APP"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" >/dev/null 2>&1 || true
+  echo "Installed: $DEST"
+  if [ -n "$running" ]; then open "$DEST"; echo "Reopened it from Applications."; fi
+else
+  echo "Built: mac/$APP (couldn't write to /Applications: drag it there yourself)"
+fi
